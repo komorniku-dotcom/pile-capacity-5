@@ -458,3 +458,224 @@ layers_df = (
     .sort_values(by="Bottom Depth (m)")
     .reset_index(drop=True)
 )
+if len(layers_df) > 0:
+    st.markdown("---")
+    st.subheader("2. Top-Down Wetting Front & Moisture/Time Progression")
+
+    c_sl1, c_sl2 = st.columns(2)
+    with c_sl1:
+        z_wet = st.slider(
+            "Top-Down Wetting Front Depth z_wet (m):",
+            min_value=0.0,
+            max_value=float(layers_df["Bottom Depth (m)"].max()),
+            value=round(float(layers_df["Bottom Depth (m)"].max()) * 0.5, 2),
+            step=0.25,
+        )
+    with c_sl2:
+        moisture_pct = st.slider(
+            "Moisture / Time Swell Development (% of Full Saturation):",
+            min_value=0,
+            max_value=100,
+            value=80,
+            step=5,
+        )
+    moisture_progress = moisture_pct / 100.0
+
+    mesh_df = build_swell_mesh(layers_df, z_wet, z_sleeve)
+    eq_res = solve_swelling_pile_equilibrium(
+        mesh_df, E, D, gamma_pile, P0_service, z_wet, z_sleeve, moisture_progress
+    )
+
+    depths = eq_res["depths"]
+    w_soil_node = eq_res["w_soil"]
+    w_pile_node = eq_res["w_pile"]
+    P_node = eq_res["P_node"]
+    t_mob_seg = eq_res["t_mob"]
+    F_shaft_seg = eq_res["F_shaft"]
+    dW_seg = eq_res["dW_seg"]
+    state_seg = eq_res["state"]
+    in_sleeve_seg = eq_res["in_sleeve"]
+    is_wetted_seg = eq_res["is_wetted"]
+
+    w0_soil_mm = float(w_soil_node.item(0) * 1000.0)
+    w0_pile_mm = float(w_pile_node.item(0) * 1000.0)
+    max_tension_kN = abs(min(float(np.min(P_node)), 0.0))
+    total_uplift_pull = float(np.sum(np.maximum(F_shaft_seg, 0.0)))
+    total_anchor_hold = abs(float(np.sum(np.minimum(F_shaft_seg, 0.0))))
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Pile Head Heave w0_pile", f"{w0_pile_mm:+.2f} mm", f"Free Soil Heave: {w0_soil_mm:.1f} mm")
+    m2.metric("Max Induced Tension T_max", f"{max_tension_kN:,.1f} kN", f"Service P0: {P0_service:,.0f} kN")
+    m3.metric("Total Swelling Uplift Pull", f"{total_uplift_pull:,.1f} kN", f"Wetting Front: {z_wet:.1f} m")
+    m4.metric("Total Anchor Resistance", f"{total_anchor_hold:,.1f} kN", f"Pile Weight: {np.sum(dW_seg):,.1f} kN")
+
+    c_vis, c_lab = st.columns([1.0, 1.45])
+    with c_vis:
+        fig_soil = plot_swelling_cross_section(
+            mesh_df, depths, D, z_wet, z_sleeve, P0_service, w0_pile_mm, t_mob_seg, state_seg, in_sleeve_seg, is_wetted_seg
+        )
+        st.pyplot(fig_soil)
+
+    with c_lab:
+        fig_lab, ax_lab = plt.subplots(figsize=(6.8, 5.2))
+        prog_grid = np.linspace(0.0, 1.0, 100)
+        cmap_sw = plt.get_cmap("tab10")
+        plotted_any = False
+
+        for i in range(len(layers_df)):
+            if bool(layers_df.at[i, "Swelling Layer?"]):
+                dh_m = float(layers_df.at[i, "Max Free Swell Δh_max (mm)"]) / 1000.0
+                sig_m = float(layers_df.at[i, "Max Swell Pressure σ_swell (kPa)"])
+                wsp_m = float(layers_df.at[i, "Peak Swell Disp w_sw_peak (mm)"]) / 1000.0
+                if dh_m > 0 and sig_m > 0:
+                    plotted_any = True
+                    dh_vals, sig_vals = [], []
+                    for pr in prog_grid:
+                        d_v, s_v = calc_swell_development(pr, dh_m, sig_m, wsp_m)
+                        dh_vals.append(d_v * 1000.0)
+                        sig_vals.append(s_v)
+                    col_l = cmap_sw(i % 10)
+                    z_b_orig = float(layers_df.at[i, "Bottom Depth (m)"])
+                    z_t_orig = 0.0 if i == 0 else float(layers_df.at[i - 1, "Bottom Depth (m)"])
+                    ax_lab.plot(
+                        dh_vals,
+                        sig_vals,
+                        color=col_l,
+                        linewidth=2.0,
+                        label=f"L{i+1}: {layers_df.at[i, 'Soil Type']} ({z_t_orig:.1f}-{z_b_orig:.1f}m)",
+                    )
+                    d_cur, s_cur = calc_swell_development(moisture_progress, dh_m, sig_m, wsp_m)
+                    ax_lab.scatter([d_cur * 1000.0], [s_cur], color="red", edgecolor="black", s=55, zorder=6)
+
+        if not plotted_any:
+            ax_lab.text(0.5, 0.5, "No Active Swelling Layers Selected", ha="center", va="center", transform=ax_lab.transAxes)
+
+        ax_lab.scatter([], [], color="red", edgecolor="black", s=55, label=f"Current Moisture Stage ({moisture_pct}%)")
+        ax_lab.set_xlabel("Mobilized Layer Swell Heave Δh (mm)", fontname="Times New Roman", fontweight="bold")
+        ax_lab.set_ylabel("Mobilized Swelling Stress σ_swell (kPa)", fontname="Times New Roman", fontweight="bold")
+        ax_lab.set_title("Lab Swelling Curve: Swell Stress vs. Layer Heave (Moisture/Time)", fontname="Times New Roman", fontweight="bold")
+        ax_lab.grid(True, linestyle="--", alpha=0.5)
+        ax_lab.legend(fontsize=7.8, loc="lower right")
+        plt.tight_layout()
+        st.pyplot(fig_lab)
+
+    st.markdown("---")
+    st.subheader("2B. 10-Stage Progressive Top-Down Wetting Simulation")
+    run_wet_sim = st.button("Run 10-Stage Top-Down Wetting Progression (0 to L)", type="primary")
+    fig_wet10_for_excel = None
+
+    if run_wet_sim or "sim_sw10_df" in st.session_state:
+        max_L = float(layers_df["Bottom Depth (m)"].max())
+        wet_depths = np.linspace(0.0, max_L, 11)
+        sim_rows = []
+        for idx_w, zw_val in enumerate(wet_depths):
+            m_tmp = build_swell_mesh(layers_df, zw_val, z_sleeve)
+            r_tmp = solve_swelling_pile_equilibrium(
+                m_tmp, E, D, gamma_pile, P0_service, zw_val, z_sleeve, moisture_progress
+            )
+            w0_s_v = float(r_tmp["w_soil"].item(0) * 1000.0)
+            w0_p_v = float(r_tmp["w_pile"].item(0) * 1000.0)
+            t_max_v = abs(min(float(np.min(r_tmp["P_node"])), 0.0))
+            f_up_v = float(np.sum(np.maximum(r_tmp["F_shaft"], 0.0)))
+            f_dn_v = abs(float(np.sum(np.minimum(r_tmp["F_shaft"], 0.0))))
+            sim_rows.append({
+                "Stage": idx_w,
+                "Wetting Depth z_wet (m)": round(float(zw_val), 2),
+                "Free Soil Heave (mm)": round(w0_s_v, 2),
+                "Pile Head Heave w0 (mm)": round(w0_p_v, 2),
+                "Max Tension T_max (kN)": round(t_max_v, 1),
+                "Uplift Pull Force (kN)": round(f_up_v, 1),
+                "Anchor Hold Force (kN)": round(f_dn_v, 1),
+            })
+
+        st.session_state["sim_sw10_df"] = pd.DataFrame(sim_rows)
+        sim_sw10_df = st.session_state["sim_sw10_df"]
+
+        c_t10, c_p10 = st.columns([1.25, 1.15])
+        with c_t10:
+            st.dataframe(sim_sw10_df, use_container_width=True, hide_index=True)
+
+        with c_p10:
+            fig_w10, ax_w10 = plt.subplots(figsize=(6.2, 4.5))
+            ax_w10.plot(
+                sim_sw10_df["Wetting Depth z_wet (m)"],
+                sim_sw10_df["Pile Head Heave w0 (mm)"],
+                "o-",
+                color="#1f497d",
+                linewidth=2.2,
+                label="Pile Head Heave w0 (mm)",
+            )
+            ax_w10_t = ax_w10.twinx()
+            ax_w10_t.plot(
+                sim_sw10_df["Wetting Depth z_wet (m)"],
+                sim_sw10_df["Max Tension T_max (kN)"],
+                "s--",
+                color="#c0392b",
+                linewidth=2.2,
+                label="Max Induced Tension T_max (kN)",
+            )
+            ax_w10.set_xlabel("Top-Down Wetting Depth z_wet (m)", fontname="Times New Roman", fontweight="bold")
+            ax_w10.set_ylabel("Pile Head Heave w0 (mm)", color="#1f497d", fontname="Times New Roman", fontweight="bold")
+            ax_w10_t.set_ylabel("Max Tension T_max (kN)", color="#c0392b", fontname="Times New Roman", fontweight="bold")
+            ax_w10.set_title("Pile Heave & Max Tension vs. Top-Down Wetting Depth", fontname="Times New Roman", fontweight="bold")
+            ax_w10.grid(True, linestyle="--", alpha=0.5)
+            plt.tight_layout()
+            st.pyplot(fig_w10)
+            fig_wet10_for_excel = fig_w10
+
+    st.subheader("3. Combined Depth Profile: Axial Force P(z) & Soil vs. Pile Heave")
+    fig_comb, ax_force = plt.subplots(figsize=(10.5, 5.2))
+
+    for i in range(len(mesh_df)):
+        z_top, z_bot = depths[i], depths[i + 1]
+        s_type = str(mesh_df.at[i, "Soil Type"]).strip()
+        bg_col = SOIL_COLORS.get(s_type, "#f2f4f4")
+        ax_force.axhspan(z_top, z_bot, facecolor=bg_col, alpha=0.35)
+        if z_bot - z_top >= 0.45:
+            ax_force.text(
+                min(float(np.min(P_node)) * 0.9, -10.0) if np.min(P_node) < -15 else 5.0,
+                0.5 * (z_top + z_bot),
+                f"{s_type} (τ={t_mob_seg.item(i):+.1f} kPa)",
+                va="center",
+                ha="left",
+                fontsize=8.0,
+                color="#2c3e50",
+                alpha=0.85,
+            )
+
+    ax_force.axvline(0.0, color="black", linestyle=":", linewidth=1.0)
+    if 0 < z_wet < depths[-1]:
+        ax_force.axhline(z_wet, color="#117864", linestyle="--", linewidth=1.5, label=f"Wetting Front z_wet={z_wet:.1f}m")
+    if 0 < z_sleeve < depths[-1]:
+        ax_force.axhline(z_sleeve, color="#2980b9", linestyle="-.", linewidth=1.5, label=f"Plastic Sleeve End z_sleeve={z_sleeve:.1f}m")
+
+    ax_force.plot(
+        P_node,
+        depths,
+        marker="^",
+        markersize=7,
+        linewidth=2.6,
+        color="#c0392b",
+        label="Axial Force P(z) [kN] (+Comp / -Tension)",
+    )
+    ax_force.set_xlabel("Axial Force P(z) [kN] (Negative = Uplift Tension)", color="#c0392b", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_force.tick_params(axis="x", labelcolor="#c0392b")
+    ax_force.set_ylabel("Depth z [m]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_force.set_ylim(depths[-1], 0.0)
+    ax_force.grid(True, linestyle="--", alpha=0.45)
+
+    ax_disp = ax_force.twiny()
+    ax_disp.plot(
+        w_soil_node * 1000.0,
+        depths,
+        "--",
+        linewidth=2.0,
+        color="#117864",
+        label="Free Soil Heave w_soil(z) [mm]",
+    )
+    ax_disp.plot(
+        w_pile_node * 1000.0,
+        depths,
+        "o-",
+        markersize=6,
+
