@@ -544,7 +544,7 @@ if len(layers_df) > 0:
     partial_loads = np.linspace(0.0, min(T_threshold_zero_toe, T_max_user), 40) if T_threshold_zero_toe > 0 else []
 
     for t_val in partial_loads:
-        _, wt, we, wf, Tn, _, _, _, _, cf, _, _, _, _, _ = run_hollow_tension_partial(
+            depths_p, wt, we, wf, Tn, tp_p, tr_p, tm_p, Fo_p, cf, dwe_p, Ww_p, Wp_p, st_p, pmsg_p = run_hollow_tension_partial(
             layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, t_val
         )
         T0_list.append(float(Tn.item(0)))
