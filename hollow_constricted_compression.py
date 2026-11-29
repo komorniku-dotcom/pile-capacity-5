@@ -265,7 +265,7 @@ def run_constricted_partial(
     w_fric_node = np.maximum(w_total_node - w_elastic_node, 0.0)
     cum_fric_seg = np.cumsum(F_out_seg)
 
-       return {
+    return {
         "depths": depths,
         "w_total": w_total_node,
         "w_elastic": w_elastic_node,
