@@ -535,6 +535,109 @@ layers_df = (
     .sort_values(by="Bottom Depth (m)")
     .reset_index(drop=True)
 )
+def run_hollow_tension_from_base(
+    layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, w_base_up_m
+):
+    D_in, A_gross, A_inner, A_wall, U_out, U_in = get_hollow_geometry(D_out, t_wall)
+    num_layers = len(layers_df)
+    depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
+    L_total = depths[-1]
+    has_plug = (end_mode == "Open-Ended (Soil Plug)") and (H_plug > 0.0) and include_plug_weight
+    z_plug_top = max(L_total - H_plug, 0.0) if has_plug else L_total
+
+    w_total_node = np.zeros(num_layers + 1)
+    w_elastic_node = np.zeros(num_layers + 1)
+    T_node = np.zeros(num_layers + 1)
+
+    t_peak_seg = np.zeros(num_layers)
+    t_res_seg = np.zeros(num_layers)
+    t_mob_seg = np.zeros(num_layers)
+    F_out_seg = np.zeros(num_layers)
+    W_wall_seg = np.zeros(num_layers)
+    W_plug_seg = np.zeros(num_layers)
+    dw_elastic_seg = np.zeros(num_layers)
+    state_seg = [""] * num_layers
+
+    w_total_node[num_layers] = w_base_up_m
+    w_elastic_node[num_layers] = 0.0
+    T_node[num_layers] = 0.0
+
+    total_plug_raw = 0.0
+    total_plug_inner_cap = 0.0
+
+    for i in range(num_layers - 1, -1, -1):
+        z_top, z_bot = depths[i], depths[i + 1]
+        dz = max(z_bot - z_top, 0.01)
+        plug_len_seg = max(0.0, z_bot - max(z_top, z_plug_top)) if has_plug else 0.0
+
+        sig_h = layers_df.at[i, "Initial Pressuremeter σ'h (kPa)"]
+        d_peak = layers_df.at[i, "Peak Friction δ_peak (°)"]
+        w_p = layers_df.at[i, "Peak Disp w_peak (mm)"] / 1000.0
+        d_res = layers_df.at[i, "Residual Friction δ_res (°)"]
+        w_r = layers_df.at[i, "Residual Disp w_res (mm)"] / 1000.0
+
+        t_p = sig_h * np.tan(np.radians(d_peak)) * f_tension_opt
+        t_r = sig_h * np.tan(np.radians(d_res)) * f_tension_opt
+
+        w_top_est = w_total_node[i + 1] + (T_node[i + 1] * dz) / (E * A_wall)
+        w_mid = 0.5 * (w_total_node[i + 1] + w_top_est)
+
+        t_mob, state = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
+        F_out = U_out * dz * t_mob
+        dW_wall = gamma_pile * A_wall * dz
+
+        if has_plug and plug_len_seg > 0:
+            dW_plug_raw = gamma_plug * A_inner * plug_len_seg
+            f_in_avail = U_in * plug_len_seg * t_mob
+            dW_plug_eff = min(dW_plug_raw, f_in_avail)
+            total_plug_raw += dW_plug_raw
+            total_plug_inner_cap += f_in_avail
+        else:
+            dW_plug_eff = 0.0
+
+        T_node[i] = T_node[i + 1] + F_out + dW_wall + dW_plug_eff
+        T_mean = 0.5 * (T_node[i] + T_node[i + 1])
+
+        dw_el = (T_mean * dz) / (E * A_wall)
+        dw_elastic_seg[i] = dw_el
+        w_elastic_node[i] = w_elastic_node[i + 1] + dw_el
+        w_total_node[i] = w_total_node[i + 1] + dw_el
+
+        t_peak_seg[i] = t_p
+        t_res_seg[i] = t_r
+        t_mob_seg[i] = t_mob
+        F_out_seg[i] = F_out
+        W_wall_seg[i] = dW_wall
+        W_plug_seg[i] = dW_plug_eff
+        state_seg[i] = state
+
+    w_fric_node = np.maximum(w_total_node - w_elastic_node, 0.0)
+    cum_fric_seg = np.cumsum(F_out_seg)
+
+    if not has_plug:
+        plug_status = "Plug Excluded (Hollow Wall Weight Only)"
+    elif total_plug_inner_cap >= total_plug_raw:
+        plug_status = f"Plug Lifted with Pile (+{np.sum(W_plug_seg):.1f} kN Soil Weight)"
+    else:
+        plug_status = f"Partial Plug Slip (Inner Friction Limits Plug to +{np.sum(W_plug_seg):.1f} kN)"
+
+    return (
+        depths,
+        w_total_node,
+        w_elastic_node,
+        w_fric_node,
+        T_node,
+        t_peak_seg,
+        t_res_seg,
+        t_mob_seg,
+        F_out_seg,
+        cum_fric_seg,
+        dw_elastic_seg,
+        W_wall_seg,
+        W_plug_seg,
+        state_seg,
+        plug_status,
+    )
 
 if len(layers_df) > 0:
     T_threshold_zero_toe = find_max_hollow_uplift_zero_base(
