@@ -725,4 +725,201 @@ if len(layers_df) > 0:
             else:
                 low_wb, high_wb = 0.0, 0.08
                 for _ in range(55):
+                    mid_wb = 0.5 * (low_wb + high_wb)
+                    _, _, _, _, T_tmp, _, _, _, _, _, _, _, _, _, _ = run_hollow_tension_from_base(
+                        layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, mid_wb
+                    )
+                    if float(T_tmp.item(0)) < t_req:
+                        low_wb = mid_wb
+                    else:
+                        high_wb = mid_wb
+                d_s, wt_s, we_s, wf_s, Tn_s, _, _, _, _, _, _, _, Wp_s, _, p_msg_s = run_hollow_tension_from_base(
+                    layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, 0.5 * (low_wb + high_wb)
+                )
+                failed_step = t_req > float(Tn_s.item(0)) + 5.0
+
+            t_act = float(Tn_s.item(0))
+            wt_mm = float(wt_s.item(0) * 1000.0)
+            we_mm = float(we_s.item(0) * 1000.0)
+            st_msg = "OK (Partial)" if t_req <= T_threshold_zero_toe else ("Pullout Failure!" if failed_step else str(p_msg_s))
+
+            sim_records.append({
+                "Step": step_idx,
+                "Target Uplift (kN)": round(float(t_req), 1),
+                "Achieved Uplift T0 (kN)": round(t_act, 1),
+                "Head Uplift w0 (mm)": round(wt_mm, 2),
+                "Elastic Elong. (mm)": round(we_mm, 2),
+                "Eff. Plug Weight (kN)": round(float(np.sum(Wp_s)), 1),
+                "Status / Plug": st_msg,
+            })
+
+            if not failed_step:
+                step_profiles.append({
+                    "step": step_idx,
+                    "T0": t_act,
+                    "depths": d_s,
+                    "w_mm": wt_s * 1000.0,
+                    "sigma_wall_kPa": Tn_s / A_wall,
+                    "T_kN": Tn_s,
+                })
+
+        st.session_state["sim_ht10_df"] = pd.DataFrame(sim_records)
+        st.session_state["sim_ht10_profiles"] = step_profiles
+
+        sim_ht10_df = st.session_state["sim_ht10_df"]
+        c_tbl10, c_plt10 = st.columns([1.2, 1.2])
+        with c_tbl10:
+            st.dataframe(sim_ht10_df, use_container_width=True, hide_index=True)
+
+        with c_plt10:
+            fig_10, ax_10 = plt.subplots(figsize=(6.2, 4.5))
+            ax_10.plot(T0_list, w0_tot_list, color="#aeb6bf", linestyle="--", linewidth=1.5, label="Continuous Model Curve")
+            ax_10.plot(
+                sim_ht10_df["Achieved Uplift T0 (kN)"],
+                sim_ht10_df["Head Uplift w0 (mm)"],
+                "s-",
+                color="#d35400",
+                linewidth=2.2,
+                markersize=7,
+                label="10-Step Simulated Uplift",
+            )
+            ax_10.set_xlabel("Pile Head Uplift Load T0 (kN)", fontname="Times New Roman")
+            ax_10.set_ylabel("Pile Head Upward Disp w0 (mm)", fontname="Times New Roman")
+            ax_10.set_title("10-Step Simulated Hollow Pile Uplift Test", fontname="Times New Roman", fontweight="bold")
+            ax_10.grid(True, linestyle="--", alpha=0.5)
+            ax_10.legend(fontsize=8.5)
+            plt.tight_layout()
+            st.pyplot(fig_10)
+            fig_10_for_excel = fig_10
+
+        if len(step_profiles) > 0:
+            st.markdown("#### Depth Profiles Across Pre-Failure Uplift Steps (Including Pile Toe)")
+            col_10w, col_10s = st.columns(2)
+            cmap_steps = plt.get_cmap("viridis", len(step_profiles))
+
+            with col_10w:
+                fig_10w, ax_10w = plt.subplots(figsize=(6.2, 5.2))
+                for idx_p, prof in enumerate(step_profiles):
+                    ax_10w.plot(
+                        prof["w_mm"],
+                        prof["depths"],
+                        marker="o",
+                        markersize=4.5,
+                        linewidth=1.8,
+                        color=cmap_steps(idx_p),
+                        label=f"Step {prof['step']}: T0={prof['T0']:.0f} kN",
+                    )
+                ax_10w.invert_yaxis()
+                ax_10w.set_xlabel("Upward Axial Displacement w(z) [mm]", fontweight="bold", fontname="Times New Roman")
+                ax_10w.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
+                ax_10w.set_title("Upward Displacement Along Hollow Pile & Toe", fontweight="bold", fontname="Times New Roman")
+                ax_10w.grid(True, linestyle="--", alpha=0.5)
+                ax_10w.legend(fontsize=7.5, loc="lower right")
+                plt.tight_layout()
+                st.pyplot(fig_10w)
+                fig_10w_for_excel = fig_10w
+
+            with col_10s:
+                fig_10s, ax_10s = plt.subplots(figsize=(6.2, 5.2))
+                for idx_p, prof in enumerate(step_profiles):
+                    ax_10s.plot(
+                        prof["sigma_wall_kPa"],
+                        prof["depths"],
+                        marker="^",
+                        markersize=4.5,
+                        linewidth=1.8,
+                        color=cmap_steps(idx_p),
+                        label=f"Step {prof['step']}: T0={prof['T0']:.0f} kN",
+                    )
+                ax_10s.invert_yaxis()
+                ax_10s.set_xlabel("Wall Tensile Stress σ_wall(z) = T(z)/A_wall [kPa]", fontweight="bold", fontname="Times New Roman")
+                ax_10s.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
+                ax_10s.set_title("Wall Tensile Stress Along Hollow Pile & Toe", fontweight="bold", fontname="Times New Roman")
+                ax_10s.grid(True, linestyle="--", alpha=0.5)
+                ax_10s.legend(fontsize=7.5, loc="lower right")
+                plt.tight_layout()
+                st.pyplot(fig_10s)
+                fig_10s_for_excel = fig_10s
+
+    st.subheader("3. Combined Depth Profile: Tensile Load & Upward Displacement Along Hollow Pile")
+    fig_comb, ax_load = plt.subplots(figsize=(10.5, 5.2))
+
+    for i in range(len(layers_df)):
+        z_top, z_bot = depths[i], depths[i + 1]
+        s_type = str(layers_df.at[i, "Soil Type"]).strip()
+        bg_col = SOIL_COLORS.get(s_type, "#f2f4f4")
+        ax_load.axhspan(z_top, z_bot, facecolor=bg_col, alpha=0.35)
+        ax_load.text(
+            max(float(T_node.item(0)) * 0.02, 5.0),
+            0.5 * (z_top + z_bot),
+            f"{s_type} (τ={t_mob_seg.item(i):.1f} kPa | dW_wall={W_wall_seg.item(i):.1f} | dW_plug={W_plug_seg.item(i):.1f} kN)",
+            va="center",
+            ha="left",
+            fontsize=7.8,
+            color="#2c3e50",
+            alpha=0.85,
+        )
+
+    line1 = ax_load.plot(T_node, depths, marker="^", markersize=7, linewidth=2.6, color="#8e44ad", label="Tensile Axial Load T(z) [kN]")
+    ax_load.set_xlabel("Tensile Axial Load Along Hollow Pile T(z) [kN]", color="#8e44ad", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_load.tick_params(axis="x", labelcolor="#8e44ad")
+    ax_load.set_ylabel("Depth z [m]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_load.set_ylim(depths[-1], 0.0)
+    ax_load.set_xlim(0.0, max(float(T_node.item(0)) * 1.15, 50.0))
+    ax_load.grid(True, linestyle="--", alpha=0.45)
+
+    ax_disp = ax_load.twiny()
+    line2 = ax_disp.plot(
+        w_total_node * 1000.0, depths, marker="o", markersize=6, linestyle="-.", linewidth=2.4, color="#1f497d", label="Upward Displacement w(z) [mm]"
+    )
+    ax_disp.set_xlabel("Upward Displacement Along Hollow Pile w(z) [mm]", color="#1f497d", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_disp.tick_params(axis="x", labelcolor="#1f497d")
+    ax_disp.set_xlim(0.0, max(float(w_total_node.item(0)) * 1000.0 * 1.15, 1.0))
+
+    lines = line1 + line2
+    labels = [l.get_label() for l in lines]
+    ax_load.legend(lines, labels, loc="lower right", frameon=True, facecolor="white", framealpha=0.9, fontsize=9.5)
+    ax_load.set_title(
+        f"Hollow Pile Uplift Transfer & Displacement (T0 = {t0_eval:,.1f} kN | w0 = {w0_tot_eval:.2f} mm)",
+        fontsize=11,
+        fontweight="bold",
+        fontname="Times New Roman",
+        pad=14,
+    )
+    plt.tight_layout()
+    st.pyplot(fig_comb)
+
+    st.markdown("---")
+    st.subheader("4. Direct Shear Curves (τ - Δx) & Current Layer Operating Points")
+    fig_ds, ax_ds = plt.subplots(figsize=(10.5, 5.2))
+    cmap = plt.get_cmap("tab10")
+
+    max_w_plot = max(
+        float(layers_df["Residual Disp w_res (mm)"].max()) * 1.4,
+        float(np.max(w_total_node) * 1000.0 * 1.1),
+        12.0,
+    )
+    w_grid_mm = np.linspace(0.0, max_w_plot, 250)
+
+    for i in range(len(layers_df)):
+        s_type = str(layers_df.at[i, "Soil Type"]).strip()
+        z_top, z_bot = depths[i], depths[i + 1]
+        t_p = float(t_peak_seg.item(i))
+        t_r = float(t_res_seg.item(i))
+        w_p = float(layers_df.at[i, "Peak Disp w_peak (mm)"]) / 1000.0
+        w_r = float(layers_df.at[i, "Residual Disp w_res (mm)"]) / 1000.0
+
+        tau_curve = [calc_shear_stress(wm / 1000.0, t_p, t_r, w_p, w_r).__getitem__(0) for wm in w_grid_mm]
+        line_col = cmap(i % 10)
+        lbl = f"L{i+1}: {s_type} ({z_top:.1f}-{z_bot:.1f}m) | τ_mob={t_mob_seg.item(i):.1f} kPa"
+        ax_ds.plot(w_grid_mm, tau_curve, color=line_col, linewidth=2.0, label=lbl)
+
+        w_op_mm = 0.5 * (float(w_total_node.item(i)) + float(w_total_node.item(i + 1))) * 1000.0
+        t_op = float(t_mob_seg.item(i))
+        ax_ds.scatter([w_op_mm], [t_op], color="red", edgecolor="black", s=65, zorder=6)
+
+    ax_ds.scatter([], [], color="red", edgecolor="black", s=65, label="Current Operating Point (Layer Mid-Depth)")
+    ax_ds.set_xlabel("Interface Shear Displacement Δx [mm]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_ds.set_ylabel("Mobilized Shear Stress τ [kPa]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_ds.set_title("Direct Shear Stress-Displacement Curves by Soil Layer", fontsize=11.5, fontweight="bold", fontname="Times New Roman")
 
