@@ -494,5 +494,6 @@ if end_mode == "Open-Ended (Soil Plug)":
         value=True,
         help="When checked, the effective weight of the soil plug (limited by inner wall shear) adds to uplift capacity. Uncheck to ignore plug weight.",
     )
-    if include_plug_weight:
-        gamma_plug = st.sidebar.number_input(
+      if include_plug_weight:
+        gamma_plug = st.sidebar.number_input("Soil Plug Unit Weight γ_plug (kN/m³):", min_value=0.0, max_value=30.0, value=18.0, step=0.5)
+
