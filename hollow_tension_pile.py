@@ -556,9 +556,10 @@ if len(layers_df) > 0:
     wb_grid = np.linspace(0.0001, 0.08, 220)
     peak_uplift_capacity = max(T0_list) if len(T0_list) > 0 else 0.0
     for wb in wb_grid:
-        _, wt, we, wf, Tn, _, _, _, _, cf, _, _, _, _, _ = run_hollow_tension_from_base(
+            depths_b, wt, we, wf, Tn, tp_b, tr_b, tm_b, Fo_b, cf, dwe_b, Ww_b, Wp_b, st_b, pmsg_b = run_hollow_tension_from_base(
             layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, wb
         )
+
         t_curr = float(Tn.item(0))
         w_curr_mm = float(wt.item(0) * 1000.0)
         peak_uplift_capacity = max(peak_uplift_capacity, t_curr)
