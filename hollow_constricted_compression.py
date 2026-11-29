@@ -880,3 +880,205 @@ if len(layers_df) > 0:
             wt_mm = float(res_s["w_total"].item(0) * 1000.0)
             we_mm = float(res_s["w_elastic"].item(0) * 1000.0)
             qp_s = float(res_s["Q_plug"])
+                        qb_s = float(res_s["Q_base_wall"])
+            st_msg = "OK (Partial)" if p_req <= P_threshold_zero_base else ("Bearing Failure!" if failed_step else str(res_s["plug_mode"]))
+
+            sim_records.append({
+                "Step": step_idx,
+                "Target Load (kN)": round(float(p_req), 1),
+                "Achieved P0 (kN)": round(p_act, 1),
+                "Head w0 (mm)": round(wt_mm, 2),
+                "Elastic (mm)": round(we_mm, 2),
+                "Q_plug (kN)": round(qp_s, 1),
+                "Q_wall_toe (kN)": round(qb_s, 1),
+                "Status": st_msg,
+            })
+
+            if not failed_step:
+                step_profiles.append({
+                    "step": step_idx,
+                    "P0": p_act,
+                    "depths": res_s["depths"],
+                    "w_mm": res_s["w_total"] * 1000.0,
+                    "sigma_wall_kPa": res_s["P_node"] / A_wall,
+                    "P_kN": res_s["P_node"],
+                })
+
+        st.session_state["sim_hc10_df"] = pd.DataFrame(sim_records)
+        st.session_state["sim_hc10_profiles"] = step_profiles
+
+        sim_hc10_df = st.session_state["sim_hc10_df"]
+        c_tbl10, c_plt10 = st.columns([1.25, 1.15])
+        with c_tbl10:
+            st.dataframe(sim_hc10_df, use_container_width=True, hide_index=True)
+
+        with c_plt10:
+            fig_10, ax_10 = plt.subplots(figsize=(6.2, 4.5))
+            ax_10.plot(P0_list, w0_tot_list, color="#aeb6bf", linestyle="--", linewidth=1.5, label="Continuous Model Curve")
+            ax_10.plot(
+                sim_hc10_df["Achieved P0 (kN)"],
+                sim_hc10_df["Head w0 (mm)"],
+                "s-",
+                color="#d35400",
+                linewidth=2.2,
+                markersize=7,
+                label="10-Step Simulated Test",
+            )
+            ax_10.set_xlabel("Pile Head Load P0 (kN)", fontname="Times New Roman")
+            ax_10.set_ylabel("Pile Head Settlement w0 (mm)", fontname="Times New Roman")
+            ax_10.set_title("10-Step Simulated Constricted Pile Test", fontname="Times New Roman", fontweight="bold")
+            ax_10.grid(True, linestyle="--", alpha=0.5)
+            ax_10.legend(fontsize=8.5)
+            plt.tight_layout()
+            st.pyplot(fig_10)
+            fig_10_for_excel = fig_10
+
+        if len(step_profiles) > 0:
+            st.markdown("#### Depth Profiles Across Pre-Failure Load Steps (Showing Jump at z_plug)")
+            col_10w, col_10s = st.columns(2)
+            cmap_steps = plt.get_cmap("viridis", len(step_profiles))
+
+            with col_10w:
+                fig_10w, ax_10w = plt.subplots(figsize=(6.2, 5.2))
+                for idx_p, prof in enumerate(step_profiles):
+                    ax_10w.plot(
+                        prof["w_mm"],
+                        prof["depths"],
+                        marker="o",
+                        markersize=4.5,
+                        linewidth=1.8,
+                        color=cmap_steps(idx_p),
+                        label=f"Step {prof['step']}: P0={prof['P0']:.0f} kN",
+                    )
+                if 0 < z_plug < L_pile:
+                    ax_10w.axhline(z_plug, color="#d35400", linestyle=":", linewidth=1.3, label=f"Constriction z={z_plug:.1f}m")
+                ax_10w.invert_yaxis()
+                ax_10w.set_xlabel("Axial Displacement w(z) [mm]", fontweight="bold", fontname="Times New Roman")
+                ax_10w.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
+                ax_10w.set_title("Axial Displacement Along Pile & Toe", fontweight="bold", fontname="Times New Roman")
+                ax_10w.grid(True, linestyle="--", alpha=0.5)
+                ax_10w.legend(fontsize=7.5, loc="lower right")
+                plt.tight_layout()
+                st.pyplot(fig_10w)
+                fig_10w_for_excel = fig_10w
+
+            with col_10s:
+                fig_10s, ax_10s = plt.subplots(figsize=(6.2, 5.2))
+                for idx_p, prof in enumerate(step_profiles):
+                    ax_10s.plot(
+                        prof["sigma_wall_kPa"],
+                        prof["depths"],
+                        marker="^",
+                        markersize=4.5,
+                        linewidth=1.8,
+                        color=cmap_steps(idx_p),
+                        label=f"Step {prof['step']}: P0={prof['P0']:.0f} kN",
+                    )
+                if 0 < z_plug < L_pile:
+                    ax_10s.axhline(z_plug, color="#d35400", linestyle=":", linewidth=1.3, label=f"Constriction z={z_plug:.1f}m")
+                ax_10s.invert_yaxis()
+                ax_10s.set_xlabel("Wall Compressive Stress σ_wall(z) = P(z)/A_wall [kPa]", fontweight="bold", fontname="Times New Roman")
+                ax_10s.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
+                ax_10s.set_title("Wall Compressive Stress Along Pile & Toe", fontweight="bold", fontname="Times New Roman")
+                ax_10s.grid(True, linestyle="--", alpha=0.5)
+                ax_10s.legend(fontsize=7.5, loc="lower right")
+                plt.tight_layout()
+                st.pyplot(fig_10s)
+                fig_10s_for_excel = fig_10s
+
+    st.subheader("3. Combined Depth Profile: Wall Axial Load P(z) & Settlement w(z)")
+    fig_comb, ax_load = plt.subplots(figsize=(10.5, 5.2))
+
+    for i in range(len(mesh_df)):
+        z_top, z_bot = depths[i], depths[i + 1]
+        s_type = str(mesh_df.at[i, "Soil Type"]).strip()
+        bg_col = SOIL_COLORS.get(s_type, "#f2f4f4")
+        ax_load.axhspan(z_top, z_bot, facecolor=bg_col, alpha=0.35)
+        if z_bot - z_top >= 0.45:
+            ax_load.text(
+                max(float(P_node.item(0)) * 0.02, 5.0),
+                0.5 * (z_top + z_bot),
+                f"{s_type} (τ_out={t_mob_seg.item(i):.1f} kPa)",
+                va="center",
+                ha="left",
+                fontsize=8.2,
+                color="#2c3e50",
+                alpha=0.85,
+            )
+
+    if 0 < z_plug < depths[-1]:
+        ax_load.axhline(z_plug, color="#d35400", linestyle="--", linewidth=1.6, label=f"Partial Constriction at z={z_plug:.1f}m (Q_plug={Q_plug_eval:.1f} kN)")
+
+    line1 = ax_load.plot(P_node, depths, marker="^", markersize=7, linewidth=2.6, color="#c0392b", label="Wall Axial Load P(z) [kN]")
+    ax_load.set_xlabel("Wall Axial Load Along Pile P(z) [kN]", color="#c0392b", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_load.tick_params(axis="x", labelcolor="#c0392b")
+    ax_load.set_ylabel("Depth z [m]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_load.set_ylim(depths[-1], 0.0)
+    ax_load.set_xlim(0.0, max(float(P_node.item(0)) * 1.15, 50.0))
+    ax_load.grid(True, linestyle="--", alpha=0.45)
+
+    ax_disp = ax_load.twiny()
+    line2 = ax_disp.plot(
+        w_total_node * 1000.0, depths, marker="o", markersize=6, linestyle="-.", linewidth=2.4, color="#1f497d", label="Axial Settlement w(z) [mm]"
+    )
+    ax_disp.set_xlabel("Axial Settlement Along Pile w(z) [mm]", color="#1f497d", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_disp.tick_params(axis="x", labelcolor="#1f497d")
+    ax_disp.set_xlim(0.0, max(float(w_total_node.item(0)) * 1000.0 * 1.15, 1.0))
+
+    ax_load.legend(loc="lower right", frameon=True, facecolor="white", framealpha=0.9, fontsize=9.0)
+    ax_load.set_title(
+        f"Constricted Hollow Pile Load Transfer & Settlement (P0 = {p0_eval:,.1f} kN | Q_plug = {Q_plug_eval:,.1f} kN | w0 = {w0_tot_eval:.2f} mm)",
+        fontsize=10.8,
+        fontweight="bold",
+        fontname="Times New Roman",
+        pad=14,
+    )
+    plt.tight_layout()
+    st.pyplot(fig_comb)
+
+    st.markdown("---")
+    st.subheader("4. Direct Shear Curves (τ - Δx) & Current Segment Operating Points")
+    fig_ds, ax_ds = plt.subplots(figsize=(10.5, 5.2))
+    cmap = plt.get_cmap("tab10")
+
+    max_w_plot = max(
+        float(mesh_df["Residual Disp w_res (mm)"].max()) * 1.4,
+        float(np.max(w_total_node) * 1000.0 * 1.1),
+        12.0,
+    )
+    w_grid_mm = np.linspace(0.0, max_w_plot, 250)
+
+    for i in range(len(mesh_df)):
+        s_type = str(mesh_df.at[i, "Soil Type"]).strip()
+        z_top, z_bot = depths[i], depths[i + 1]
+        t_p = float(t_peak_seg.item(i))
+        t_r = float(t_res_seg.item(i))
+        w_p = float(mesh_df.at[i, "Peak Disp w_peak (mm)"]) / 1000.0
+        w_r = float(mesh_df.at[i, "Residual Disp w_res (mm)"]) / 1000.0
+
+        tau_curve = [calc_shear_stress(wm / 1000.0, t_p, t_r, w_p, w_r).__getitem__(0) for wm in w_grid_mm]
+        line_col = cmap(i % 10)
+        lbl = f"S{i+1}: {s_type} ({z_top:.1f}-{z_bot:.1f}m) | τ_mob={t_mob_seg.item(i):.1f} kPa"
+        ax_ds.plot(w_grid_mm, tau_curve, color=line_col, linewidth=2.0, label=lbl)
+
+        w_op_mm = 0.5 * (float(w_total_node.item(i)) + float(w_total_node.item(i + 1))) * 1000.0
+        t_op = float(t_mob_seg.item(i))
+        ax_ds.scatter([w_op_mm], [t_op], color="red", edgecolor="black", s=65, zorder=6)
+
+    ax_ds.scatter([], [], color="red", edgecolor="black", s=65, label="Current Operating Point (Segment Mid-Depth)")
+    ax_ds.set_xlabel("Interface Shear Displacement Δx [mm]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_ds.set_ylabel("Mobilized Shear Stress τ [kPa]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_ds.set_title("Direct Shear Stress-Displacement Curves by Segment", fontsize=11.5, fontweight="bold", fontname="Times New Roman")
+    ax_ds.set_xlim(0.0, max_w_plot)
+    ax_ds.set_ylim(bottom=0.0)
+    ax_ds.grid(True, linestyle="--", alpha=0.45)
+    ax_ds.legend(bbox_to_anchor=(1.02, 1.0), loc="upper left", fontsize=8.5, frameon=True)
+    plt.tight_layout()
+    st.pyplot(fig_ds)
+
+    st.markdown("---")
+    st.subheader("5. Export Full Constricted Hollow Pile Report to Excel (Print-Ready)")
+
+    excel_buffer = io.BytesIO()
+    with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
+
