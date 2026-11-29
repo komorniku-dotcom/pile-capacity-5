@@ -678,4 +678,123 @@ if len(layers_df) > 0:
         depths,
         "o-",
         markersize=6,
+                linewidth=2.4,
+        color="#1f497d",
+        label="Pile Upward Displacement w_pile(z) [mm]",
+    )
+    ax_disp.set_xlabel("Upward Heave Displacement [mm]", color="#1f497d", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_disp.tick_params(axis="x", labelcolor="#1f497d")
+
+    ax_force.legend(loc="lower left", frameon=True, facecolor="white", framealpha=0.9, fontsize=8.5)
+    ax_disp.legend(loc="lower right", frameon=True, facecolor="white", framealpha=0.9, fontsize=8.5)
+    ax_force.set_title(
+        f"Swelling Clay Interaction: Axial Force & Soil-Pile Heave (w0_pile = {w0_pile_mm:+.2f} mm | T_max = {max_tension_kN:,.1f} kN)",
+        fontsize=10.8,
+        fontweight="bold",
+        fontname="Times New Roman",
+        pad=14,
+    )
+    plt.tight_layout()
+    st.pyplot(fig_comb)
+
+    st.markdown("---")
+    st.subheader("4. Export Full Swelling Clay Pile Report to Excel (Print-Ready)")
+
+    excel_buffer = io.BytesIO()
+    with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
+        workbook = writer.book
+
+        summary_rows = (
+            ("Analysis Mode", "Pile in Swelling Clay (Top-Down Wetting & Sleeve)"),
+            ("Pile Material", pile_mat),
+            ("Elastic Modulus E (kPa)", f"{E:,.0f}"),
+            ("Pile Diameter D (m)", f"{D:.3f}"),
+            ("Pile Length L (m)", f"{L_pile:.2f}"),
+            ("Upper Plastic Sleeve z_sleeve (m)", f"{z_sleeve:.2f}"),
+            ("Sustained Head Load P0 (kN)", f"{P0_service:,.1f}"),
+            ("Wetting Front Depth z_wet (m)", f"{z_wet:.2f}"),
+            ("Moisture / Time Development (%)", f"{moisture_pct}%"),
+            ("Free Soil Surface Heave (mm)", f"{w0_soil_mm:.2f}"),
+            ("Pile Head Heave w0_pile (mm)", f"{w0_pile_mm:+.2f}"),
+            ("Max Induced Tension T_max (kN)", f"{max_tension_kN:,.1f}"),
+            ("Total Uplift Pull Force (kN)", f"{total_uplift_pull:,.1f}"),
+            ("Total Anchor Hold Force (kN)", f"{total_anchor_hold:,.1f}"),
+        )
+        summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
+        summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
+
+        export_seg_df = pd.DataFrame({
+            "Segment": range(1, len(mesh_df) + 1),
+            "Soil Type": mesh_df["Soil Type"],
+            "Depth (m)": [f"{depths[i]:.2f} - {depths[i+1]:.2f}" for i in range(len(mesh_df))],
+            "Wetted?": ["Yes" if w else "No" for w in is_wetted_seg],
+            "In Sleeve?": ["Yes" if s else "No" for s in in_sleeve_seg],
+            "Soil Heave Top (mm)": w_soil_node[:-1] * 1000.0,
+            "Pile Heave Top (mm)": w_pile_node[:-1] * 1000.0,
+            "Mobilized Shear (kPa)": t_mob_seg,
+            "Shaft Force (kN)": F_shaft_seg,
+            "Axial Force Top (kN)": P_node[:-1],
+            "State": state_seg,
+        })
+        export_seg_df.to_excel(writer, sheet_name="Summary & Results", startrow=19, index=False)
+
+        ws_res = writer.sheets["Summary & Results"]
+        prof_fmt = workbook.add_format({"bold": True, "font_size": 16, "font_color": "#2e86c1", "font_name": "Times New Roman"})
+        title_fmt = workbook.add_format({"bold": True, "font_size": 13, "font_color": "#1f497d", "font_name": "Times New Roman"})
+
+        ws_res.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+        ws_res.write(1, 0, "Pile in Swelling Clay Geomechanical Report", title_fmt)
+        ws_res.set_column("A:B", 34)
+        ws_res.set_column("C:K", 16)
+        ws_res.set_landscape()
+        ws_res.fit_to_pages(1, 0)
+
+        layers_df.to_excel(writer, sheet_name="Lab Swell & Soil Input", startrow=2, index=False)
+        ws_in = writer.sheets["Lab Swell & Soil Input"]
+        ws_in.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+        ws_in.write(1, 0, "Laboratory Swell Curves & Soil Input Parameters", title_fmt)
+        ws_in.set_column("A:K", 20)
+
+        if "sim_sw10_df" in st.session_state:
+            st.session_state["sim_sw10_df"].to_excel(writer, sheet_name="10-Stage Wetting Sim", startrow=2, index=False)
+            ws_sim = writer.sheets["10-Stage Wetting Sim"]
+            ws_sim.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+            ws_sim.write(1, 0, "10-Stage Top-Down Wetting Progression Results", title_fmt)
+            ws_sim.set_column("A:G", 22)
+
+        ws_charts = workbook.add_worksheet("Engineering Charts")
+        ws_charts.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+        ws_charts.write(1, 0, "Swelling Clay Pile Graphical Output (Spaced Layout)", title_fmt)
+        ws_charts.set_landscape()
+        ws_charts.fit_to_pages(1, 4)
+
+        chart_list = [
+            (fig_soil, "A4", 0.62),
+            (fig_lab, "J4", 0.62),
+            (fig_comb, "A30", 0.62),
+        ]
+        if fig_wet10_for_excel is not None:
+            chart_list.append((fig_wet10_for_excel, "A56", 0.62))
+
+        for idx_c, (fig_obj, cell_pos, scale_val) in enumerate(chart_list):
+            img_buf = io.BytesIO()
+            fig_obj.savefig(img_buf, format="png", dpi=180, bbox_inches="tight")
+            img_buf.seek(0)
+            ws_charts.insert_image(
+                cell_pos,
+                f"chart_sw_{idx_c}.png",
+                {
+                    "image_data": img_buf,
+                    "x_scale": scale_val,
+                    "y_scale": scale_val,
+                },
+            )
+
+    st.download_button(
+        label="Download Full Swelling Clay Pile Excel Report (.xlsx)",
+        data=excel_buffer.getvalue(),
+        file_name=f"Swelling_Clay_Pile_D{D}_zwet{z_wet}m.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
 
