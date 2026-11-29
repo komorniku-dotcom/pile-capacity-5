@@ -275,3 +275,230 @@ def run_constricted_partial(
         "t_res": t_res_seg,
         "t_mob": t_mob_seg,
         "F_out": F_out_seg,
+def plot_constricted_cross_section(
+    mesh_df, depths, D_out, t_wall, D_open, z_plug, P_node, t_mob_seg, state_seg, Q_base_wall, Q_plug, plug_mode
+):
+    fig, ax = plt.subplots(figsize=(5.6, 6.2))
+    max_depth = depths[-1]
+    D_in = max(D_out - 2.0 * t_wall, 0.0)
+    fallback_colors = ("#fdebd0", "#fad7a0", "#f5cba7", "#edbb99", "#e59866", "#d5dbdb")
+
+    for i in range(len(mesh_df)):
+        z_top, z_bot = depths[i], depths[i + 1]
+        dz = z_bot - z_top
+        s_type = str(mesh_df.at[i, "Soil Type"]).strip()
+        sig_h = mesh_df.at[i, "Initial Pressuremeter σ'h (kPa)"]
+
+        color = SOIL_COLORS.get(s_type, fallback_colors[i % len(fallback_colors)])
+        for key, val in SOIL_COLORS.items():
+            if key.lower() in s_type.lower():
+                color = val
+                break
+
+        rect_soil = patches.Rectangle((-3.0, z_top), 6.0, dz, facecolor=color, edgecolor="white", linewidth=1.0, alpha=0.9)
+        ax.add_patch(rect_soil)
+
+        if dz >= 0.45:
+            z_mid = 0.5 * (z_top + z_bot)
+            ax.text(-2.85, z_mid, f"{s_type}\nσ'h = {sig_h:.0f} kPa", va="center", ha="left", fontsize=8.0, fontweight="bold", color="#2c3e50")
+            ax.text(2.85, z_mid, f"τ = {t_mob_seg.item(i):.1f} kPa\n[{state_seg[i]}]", va="center", ha="right", fontsize=7.6, color="#1a5276")
+
+    outer_half_w = 0.54
+    wall_vis_w = max(0.08, outer_half_w * (2.0 * t_wall / max(D_out, 0.1)))
+    inner_half_w = max(outer_half_w - wall_vis_w, 0.14)
+
+    # Inner soil column
+    rect_inner = patches.Rectangle((-inner_half_w, 0.0), inner_half_w * 2, max_depth, facecolor="#f4f6f7", edgecolor="none", zorder=4)
+    ax.add_patch(rect_inner)
+
+    if z_plug > 0 and z_plug < max_depth:
+        rect_trapped = patches.Rectangle(
+            (-inner_half_w, z_plug), inner_half_w * 2, max_depth - z_plug, facecolor="#d5dbdb", alpha=0.75, zorder=5
+        )
+        ax.add_patch(rect_trapped)
+        ax.text(
+            0,
+            z_plug + 0.52 * (max_depth - z_plug),
+            f"Trapped Soil Core\nQ_plug = {Q_plug:.1f} kN",
+            ha="center",
+            va="center",
+            fontsize=7.3,
+            fontweight="bold",
+            color="#1b2631",
+            zorder=7,
+        )
+
+    # Outer hollow pile walls
+    rect_left = patches.Rectangle((-outer_half_w, 0.0), wall_vis_w, max_depth, facecolor="#566573", edgecolor="#1c2833", linewidth=1.5, zorder=6)
+    rect_right = patches.Rectangle((inner_half_w, 0.0), wall_vis_w, max_depth, facecolor="#566573", edgecolor="#1c2833", linewidth=1.5, zorder=6)
+    ax.add_patch(rect_left)
+    ax.add_patch(rect_right)
+
+    # Partial constriction ring at z = z_plug
+    open_half_w = inner_half_w * (D_open / max(D_in, 1e-4)) if D_in > 0 else 0.0
+    ring_vis_w = max(inner_half_w - open_half_w, 0.0)
+    ring_h = max(max_depth * 0.032, 0.22)
+    if ring_vis_w > 0.005:
+        ring_l = patches.Rectangle(
+            (-inner_half_w, z_plug - 0.5 * ring_h), ring_vis_w, ring_h, facecolor="#d35400", edgecolor="#1c2833", linewidth=1.3, zorder=8
+        )
+        ring_r = patches.Rectangle(
+            (open_half_w, z_plug - 0.5 * ring_h), ring_vis_w, ring_h, facecolor="#d35400", edgecolor="#1c2833", linewidth=1.3, zorder=8
+        )
+        ax.add_patch(ring_l)
+        ax.add_patch(ring_r)
+        ax.text(
+            0,
+            z_plug - ring_h * 0.95,
+            f"Constriction z={z_plug:.1f}m (D_open={D_open:.2f}m)",
+            ha="center",
+            va="bottom",
+            fontsize=7.6,
+            fontweight="bold",
+            color="#a04000",
+            bbox=dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="#d35400", alpha=0.9),
+            zorder=9,
+        )
+
+    p_head_val = float(P_node.item(0))
+    ax.annotate(
+        f"P0 = {p_head_val:,.0f} kN ↓",
+        xy=(0, 0.0),
+        xytext=(0, -max_depth * 0.13),
+        ha="center",
+        va="bottom",
+        fontsize=9.5,
+        fontweight="bold",
+        color="#c0392b",
+        arrowprops=dict(facecolor="#c0392b", edgecolor="#c0392b", width=2.5, headwidth=8),
+    )
+
+    ax.annotate(
+        f"Q_wall_toe = {Q_base_wall:,.0f} kN | Q_plug = {Q_plug:,.0f} kN",
+        xy=(0, max_depth),
+        xytext=(0, max_depth + max_depth * 0.13),
+        ha="center",
+        va="top",
+        fontsize=8.2,
+        fontweight="bold",
+        color="#117864",
+        arrowprops=dict(facecolor="#117864", edgecolor="#117864", width=2.0, headwidth=7),
+    )
+
+    ax.set_xlim(-3.0, 3.0)
+    ax.set_ylim(max_depth + max_depth * 0.18, -max_depth * 0.18)
+    ax.set_xticks([])
+    ax.set_ylabel("Depth (m)", fontname="Times New Roman")
+    ax.set_title(
+        f"Hollow Pile with Partial Constriction (D_out={D_out}m, t={t_wall*1000:.0f}mm, D_open={D_open:.2f}m)",
+        fontsize=9.8,
+        fontweight="bold",
+        fontname="Times New Roman",
+    )
+
+    plt.tight_layout()
+    return fig
+
+
+def build_preset_df(preset_name, f_peak, f_res):
+    cols = (
+        "Bottom Depth (m)",
+        "Soil Type",
+        "Initial Pressuremeter σ'h (kPa)",
+        "Peak Friction δ_peak (°)",
+        "Peak Disp w_peak (mm)",
+        "Residual Friction δ_res (°)",
+        "Residual Disp w_res (mm)",
+    )
+    if preset_name == "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)":
+        rows = (
+            (1.0, "Fill", 40.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
+            (2.0, "Fill", 45.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
+            (3.0, "Silt", 55.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
+            (4.0, "Silt", 65.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
+            (5.0, "Marl", 85.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
+            (6.0, "Marl", 95.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
+            (7.0, "Clay", 105.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 10.0),
+            (8.0, "Dense Sand", 130.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
+            (9.0, "Dense Sand", 145.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
+            (10.0, "Dense Sand", 160.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
+        )
+        return pd.DataFrame.from_records(rows, columns=cols)
+
+    params = {
+        "Dense Sand": (80.0, 10.0, 35.8, 2.0, 30.1, 6.0),
+        "Loose Sand": (50.0, 5.0, 28.0, 3.5, 26.5, 8.0),
+        "Marl": (75.0, 8.0, 29.0, 3.0, 22.0, 9.0),
+        "Silt": (55.0, 6.0, 27.0, 3.5, 23.0, 8.5),
+        "Clay": (60.0, 5.0, 24.0, 3.0, 16.0, 10.0),
+    }
+    s0, ds, dp, wp, dr, wr = params.get(preset_name)
+    rows = tuple(
+        (float(i + 1), preset_name, s0 + i * ds, round(dp * f_peak, 1), wp, round(dr * f_res, 1), wr)
+        for i in range(10)
+    )
+    return pd.DataFrame.from_records(rows, columns=cols)
+
+
+st.sidebar.header("1. Hollow Pile Geometry & Material")
+pile_mat = st.sidebar.selectbox("Pile Material", ("Steel Pipe", "Spun Concrete", "HDPE Pipe", "Composite / Custom"))
+mat_props = {
+    "Steel Pipe": (210000000, 0.67, 0.76),
+    "Spun Concrete": (35000000, 1.0, 1.0),
+    "HDPE Pipe": (1500000, 0.45, 0.55),
+    "Composite / Custom": (50000000, 1.0, 1.0),
+}
+default_E, f_peak, f_res = mat_props.get(pile_mat)
+E = st.sidebar.number_input("Elastic Modulus E (kPa)", value=default_E, step=1000000)
+
+D_out = st.sidebar.number_input("Outer Diameter D_out (m)", min_value=0.2, max_value=3.0, value=0.6, step=0.05)
+t_wall_mm = st.sidebar.number_input("Wall Thickness t_wall (mm)", min_value=2.0, max_value=500.0, value=16.0, step=1.0)
+t_wall = t_wall_mm / 1000.0
+L_pile = st.sidebar.number_input("Pile Length L (m)", min_value=1.0, max_value=100.0, value=10.0, step=0.5)
+
+D_in_raw = max(D_out - 2.0 * t_wall, 0.01)
+
+st.sidebar.markdown("---")
+st.sidebar.header("2. Partial Internal Constriction (Single Depth)")
+z_plug = st.sidebar.number_input(
+    "Constriction Depth z_plug (m from head):",
+    min_value=0.0,
+    max_value=float(L_pile),
+    value=round(float(L_pile) * 0.6, 2),
+    step=0.5,
+)
+D_open = st.sidebar.number_input(
+    f"Open Inner Diameter at Constriction D_open (m, max D_in={D_in_raw:.3f}m):",
+    min_value=0.0,
+    max_value=float(round(D_in_raw, 4)),
+    value=round(float(D_in_raw) * 0.5, 3),
+    step=0.02,
+)
+
+D_in, D_open_eff, A_gross, A_inner, A_wall, A_constr, U_out, U_in, occ_ratio = get_constricted_geometry(D_out, t_wall, D_open)
+st.sidebar.caption(
+    f"D_in = {D_in:.3f} m | A_wall = {A_wall:.4f} m² | A_constr = {A_constr:.4f} m² ({occ_ratio:.1f}% inner area)"
+)
+
+soil_preset = st.sidebar.selectbox(
+    "Soil Profile Preset",
+    ("Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)", "Dense Sand", "Loose Sand", "Clay", "Marl", "Silt"),
+)
+default_layers = build_preset_df(soil_preset, f_peak, f_res)
+default_layers["Bottom Depth (m)"] = (default_layers["Bottom Depth (m)"] * (L_pile / 10.0)).round(2)
+
+st.sidebar.markdown("---")
+st.sidebar.header("3. End-Bearing Curve & Max Load")
+P_max_user = st.sidebar.number_input("Max Load for Simulation P_max (kN):", min_value=200.0, max_value=100000.0, value=4500.0, step=250.0)
+base_model_type = st.sidebar.selectbox(
+    "Toe End-Bearing Curve Type",
+    ("Hyperbolic (Chin-Kondner)", "Parabolic (Power Law)", "Free Table (Manual Input)"),
+)
+
+base_params = {"model_type": base_model_type}
+if base_model_type == "Hyperbolic (Chin-Kondner)":
+    base_params["q_ult"] = st.sidebar.number_input("Ultimate Toe Bearing q_ult (kPa)", value=3500.0, step=250.0)
+    base_params["k_b"] = st.sidebar.number_input("Initial Toe Stiffness k_b (kPa/m)", value=180000.0, step=10000.0)
+elif base_model_type == "Parabolic (Power Law)":
+    base_params["q_ult"] = st.sidebar.number_input("Ultimate Toe Bearing q_ult (kPa)", value=3500.0, step=250.0)
+    base_params["w_ult"] = st.sidebar.number_input("Displacement at q_ult (mm)", value=50.0, step=5.0) / 1000.0
