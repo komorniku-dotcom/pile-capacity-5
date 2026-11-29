@@ -496,3 +496,233 @@ if end_mode == "Open-Ended (Soil Plug)":
     )
     if include_plug_weight:
         gamma_plug = st.sidebar.number_input("Soil Plug Unit Weight γ_plug (kN/m³):", min_value=0.0, max_value=30.0, value=18.0, step=0.5)
+
+soil_preset = st.sidebar.selectbox(
+    "Soil Profile Preset",
+    ("Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)", "Dense Sand", "Loose Sand", "Clay", "Marl", "Silt"),
+)
+default_layers = build_preset_df(soil_preset, f_peak, f_res)
+default_layers["Bottom Depth (m)"] = (default_layers["Bottom Depth (m)"] * (L_pile / 10.0)).round(2)
+
+st.sidebar.markdown("---")
+st.sidebar.header("3. Uplift Load Range & Physics Options")
+T_max_user = st.sidebar.number_input("Max Uplift Load T_max (kN):", min_value=100.0, max_value=50000.0, value=3000.0, step=100.0)
+use_tension_factor = st.sidebar.checkbox("Optional: Apply Tension Friction Factor (Default = Pure Physics 1.0)", value=False)
+f_tension_opt = st.sidebar.slider("Tension Friction Multiplier α_t:", 0.5, 1.0, 0.8, 0.05) if use_tension_factor else 1.0
+
+st.subheader("1. Soil Layers Input Table (Editable)")
+edited_df = st.data_editor(
+    default_layers,
+    num_rows="dynamic",
+    use_container_width=True,
+    hide_index=True,
+    column_config={
+        "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True)
+    },
+)
+
+with st.expander("Optional: Field Hollow Pile Uplift Test Data for Comparison on Graph"):
+    field_rows = ((0.0, 0.0), (250.0, 1.1), (500.0, 2.9), (750.0, 6.4), (950.0, 14.8))
+    field_test_df = st.data_editor(
+        pd.DataFrame.from_records(field_rows, columns=("Measured Uplift Load T0 (kN)", "Measured Head Uplift w0 (mm)")),
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+    )
+
+layers_df = (
+    edited_df.dropna(subset=["Bottom Depth (m)", "Initial Pressuremeter σ'h (kPa)"])
+    .sort_values(by="Bottom Depth (m)")
+    .reset_index(drop=True)
+)
+
+if len(layers_df) > 0:
+    T_threshold_zero_toe = find_max_hollow_uplift_zero_base(
+        layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt
+    )
+    T0_list, w0_tot_list, w0_el_list, w0_fr_list, cum_fric_list = [], [], [], [], []
+    partial_loads = np.linspace(0.0, min(T_threshold_zero_toe, T_max_user), 40) if T_threshold_zero_toe > 0 else []
+
+    for t_val in partial_loads:
+        _, wt, we, wf, Tn, _, _, _, _, cf, _, _, _, _, _ = run_hollow_tension_partial(
+            layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, t_val
+        )
+        T0_list.append(float(Tn.item(0)))
+        w0_tot_list.append(float(wt.item(0) * 1000.0))
+        w0_el_list.append(float(we.item(0) * 1000.0))
+        w0_fr_list.append(float(wf.item(0) * 1000.0))
+        cum_fric_list.append(float(cf.item(-1)))
+
+    wb_grid = np.linspace(0.0001, 0.08, 220)
+    peak_uplift_capacity = max(T0_list) if len(T0_list) > 0 else 0.0
+    for wb in wb_grid:
+        _, wt, we, wf, Tn, _, _, _, _, cf, _, _, _, _, _ = run_hollow_tension_from_base(
+            layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, wb
+        )
+        t_curr = float(Tn.item(0))
+        w_curr_mm = float(wt.item(0) * 1000.0)
+        peak_uplift_capacity = max(peak_uplift_capacity, t_curr)
+        T0_list.append(t_curr)
+        w0_tot_list.append(w_curr_mm)
+        w0_el_list.append(float(we.item(0) * 1000.0))
+        w0_fr_list.append(float(wf.item(0) * 1000.0))
+        cum_fric_list.append(float(cf.item(-1)))
+        if t_curr >= T_max_user and wb > 0.01:
+            break
+
+    st.markdown("---")
+    st.subheader("2. Interactive Hollow Pile Uplift Evaluation & Plug Weight Impact")
+
+    target_T0 = st.slider(
+        "Select Evaluation Uplift Head Load T0 (kN):",
+        min_value=0.0,
+        max_value=float(T_max_user),
+        value=min(round(T_threshold_zero_toe * 0.5, 1), float(T_max_user)),
+        step=10.0,
+    )
+
+    if target_T0 <= T_threshold_zero_toe:
+        (
+            depths,
+            w_total_node,
+            w_elastic_node,
+            w_fric_node,
+            T_node,
+            t_peak_seg,
+            t_res_seg,
+            t_mob_seg,
+            F_out_seg,
+            cum_fric_seg,
+            dw_elastic_seg,
+            W_wall_seg,
+            W_plug_seg,
+            state_seg,
+            plug_status_eval,
+        ) = run_hollow_tension_partial(
+            layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, target_T0
+        )
+    else:
+        low_wb, high_wb = 0.0, 0.08
+        for _ in range(55):
+            mid_wb = 0.5 * (low_wb + high_wb)
+            _, _, _, _, T_tmp, _, _, _, _, _, _, _, _, _, _ = run_hollow_tension_from_base(
+                layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, mid_wb
+            )
+            if float(T_tmp.item(0)) < target_T0:
+                low_wb = mid_wb
+            else:
+                high_wb = mid_wb
+
+        (
+            depths,
+            w_total_node,
+            w_elastic_node,
+            w_fric_node,
+            T_node,
+            t_peak_seg,
+            t_res_seg,
+            t_mob_seg,
+            F_out_seg,
+            cum_fric_seg,
+            dw_elastic_seg,
+            W_wall_seg,
+            W_plug_seg,
+            state_seg,
+            plug_status_eval,
+        ) = run_hollow_tension_from_base(
+            layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, 0.5 * (low_wb + high_wb)
+        )
+
+    t0_eval = float(T_node.item(0))
+    w0_tot_eval = float(w_total_node.item(0) * 1000.0)
+    w0_el_eval = float(w_elastic_node.item(0) * 1000.0)
+    w0_fr_eval = float(w_fric_node.item(0) * 1000.0)
+    w_wall_tot = float(np.sum(W_wall_seg))
+    w_plug_tot = float(np.sum(W_plug_seg))
+    total_resisting_weight = w_wall_tot + w_plug_tot
+    wall_tensile_mpa = (t0_eval / A_wall) / 1000.0
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Uplift Head Load T0", f"{t0_eval:,.1f} kN", f"Wall Stress: {wall_tensile_mpa:.1f} MPa")
+    m2.metric("Total Head Uplift w0", f"{w0_tot_eval:.2f} mm")
+    m3.metric("Total Resisting Weight W", f"{total_resisting_weight:,.1f} kN", f"Wall: {w_wall_tot:.1f} + Plug: {w_plug_tot:.1f} kN")
+    m4.metric("Peak Uplift Capacity T_ult", f"{peak_uplift_capacity:,.1f} kN", f"w_base=0 limit: {T_threshold_zero_toe:,.0f} kN")
+
+    if target_T0 > t0_eval + 5.0:
+        st.error(f"כשל שליפה בכלונס חלול: כוח השליפה המבוקש ({target_T0:,.0f} kN) עובר את תסבולת השליפה המרבית ({peak_uplift_capacity:,.1f} kN).")
+
+    st.info(
+        f"Plug Status: **{plug_status_eval}** | Elastic Wall Elongation = {w0_el_eval:.2f} mm | Interface/Toe Slip = {w0_fr_eval:.2f} mm"
+    )
+
+    c_vis, c_curve = st.columns([1.0, 1.45])
+    with c_vis:
+        fig_soil = plot_hollow_tension_cross_section(
+            layers_df, depths, D_out, t_wall, end_mode, H_plug, include_plug_weight, T_node, t_mob_seg, state_seg, w_wall_tot, w_plug_tot
+        )
+        st.pyplot(fig_soil)
+
+    with c_curve:
+        fig_ls, ax_a = plt.subplots(figsize=(6.8, 5.2))
+        ax_a.plot(w0_tot_list, T0_list, label="Model: Total Uplift (w_total)", color="#1f497d", linewidth=2.4)
+        ax_a.plot(w0_el_list, T0_list, "--", label="Model: Elastic Wall Elongation (w_elastic)", color="#2e75b6")
+        ax_a.plot(w0_fr_list, T0_list, "-.", label="Model: Outer Shaft/Toe Slip (w_fric)", color="#e67e22")
+
+        clean_field = field_test_df.dropna()
+        if len(clean_field) > 0:
+            ax_a.plot(
+                clean_field["Measured Head Uplift w0 (mm)"],
+                clean_field["Measured Uplift Load T0 (kN)"],
+                "o-",
+                color="#8e44ad",
+                linewidth=1.8,
+                markersize=6,
+                label="Field Uplift Test (Measured)",
+            )
+
+        ax_a.axhline(total_resisting_weight, color="brown", linestyle=":", label=f"Total Weight W_wall+W_plug ({total_resisting_weight:.1f} kN)")
+        ax_a.axhline(peak_uplift_capacity, color="green", linestyle=":", label=f"Peak Uplift Capacity ({peak_uplift_capacity:.0f} kN)")
+        ax_a.scatter([w0_tot_eval], [t0_eval], color="red", s=80, zorder=6, label="Current Evaluation Point")
+        ax_a.set_ylim(0, max(T_max_user, peak_uplift_capacity) * 1.08)
+        ax_a.set_xlim(0, 50)
+        ax_a.set_xlabel("Pile Head Upward Displacement w0 (mm)", fontname="Times New Roman")
+        ax_a.set_ylabel("Pile Head Uplift Load T0 (kN)", fontname="Times New Roman")
+        ax_a.set_title("Hollow Pile Uplift Load-Displacement Curve", fontname="Times New Roman", fontweight="bold")
+        ax_a.grid(True, linestyle="--", alpha=0.5)
+        ax_a.legend(fontsize=8)
+        plt.tight_layout()
+        st.pyplot(fig_ls)
+
+    st.markdown("---")
+    st.subheader("2B. 10-Increment Simulated Uplift Load Test (Instrumented Hollow Pile)")
+
+    col_sim1, _ = st.columns([1.2, 1.8])
+    with col_sim1:
+        sim_max_load = st.number_input(
+            "Enter Maximum Uplift Load for 10-Step Simulation (kN):",
+            min_value=50.0,
+            max_value=50000.0,
+            value=float(T_max_user),
+            step=100.0,
+            key="sim_ht_max_input",
+        )
+    run_10_steps_btn = st.button("Run 10-Step Hollow Uplift Test Simulation", type="primary")
+    fig_10_for_excel = None
+    fig_10w_for_excel = None
+    fig_10s_for_excel = None
+
+    if run_10_steps_btn or "sim_ht10_df" in st.session_state:
+        step_loads = np.linspace(0.0, sim_max_load, 11)
+        sim_records = []
+        step_profiles = []
+
+        for step_idx, t_req in enumerate(step_loads):
+            if t_req <= T_threshold_zero_toe:
+                d_s, wt_s, we_s, wf_s, Tn_s, _, _, _, _, _, _, _, Wp_s, _, p_msg_s = run_hollow_tension_partial(
+                    layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, t_req
+                )
+                failed_step = False
+            else:
+                low_wb, high_wb = 0.0, 0.08
+                for _ in range(55):
+
