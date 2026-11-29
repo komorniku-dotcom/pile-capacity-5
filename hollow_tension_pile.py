@@ -496,4 +496,3 @@ if end_mode == "Open-Ended (Soil Plug)":
     )
     if include_plug_weight:
         gamma_plug = st.sidebar.number_input("Soil Plug Unit Weight γ_plug (kN/m³):", min_value=0.0, max_value=30.0, value=18.0, step=0.5)
-
