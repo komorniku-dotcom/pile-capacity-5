@@ -669,3 +669,214 @@ if base_model_type == "Hyperbolic (Chin-Kondner)":
 elif base_model_type == "Parabolic (Power Law)":
     base_params["q_ult"] = st.sidebar.number_input("Ultimate Toe Bearing q_ult (kPa)", value=3500.0, step=250.0)
     base_params["w_ult"] = st.sidebar.number_input("Displacement at q_ult (mm)", value=50.0, step=5.0) / 1000.0
+elif base_model_type == "Parabolic (Power Law)":
+    base_params["q_ult"] = st.sidebar.number_input("Ultimate Toe Bearing q_ult (kPa)", value=3500.0, step=250.0)
+    base_params["w_ult"] = st.sidebar.number_input("Displacement at q_ult (mm)", value=50.0, step=5.0) / 1000.0
+    base_params["n_exp"] = st.sidebar.slider("Parabola Exponent n", 0.2, 1.0, 0.5, 0.05)
+else:
+    st.sidebar.markdown("**Toe Bearing Table (w_base vs q_base):**")
+    default_base_tbl = pd.DataFrame.from_records(
+        ((0.0, 0.0), (5.0, 900.0), (15.0, 2000.0), (30.0, 2900.0), (50.0, 3500.0), (80.0, 3800.0)),
+        columns=("w_base (mm)", "q_base (kPa)"),
+    )
+    edited_base_tbl = st.sidebar.data_editor(default_base_tbl, num_rows="dynamic", hide_index=True)
+    clean_bt = edited_base_tbl.dropna().sort_values(by="w_base (mm)")
+    base_params["w_arr"] = (clean_bt["w_base (mm)"].values / 1000.0).tolist()
+    base_params["q_arr"] = clean_bt["q_base (kPa)"].values.tolist()
+
+st.subheader("1. Soil Layers Input Table (Editable)")
+edited_df = st.data_editor(
+    default_layers,
+    num_rows="dynamic",
+    use_container_width=True,
+    hide_index=True,
+    column_config={
+        "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True)
+    },
+)
+
+with st.expander("Optional: Field Load Test Data for Comparison on Graph"):
+    field_rows = ((0.0, 0.0), (450.0, 1.8), (900.0, 4.3), (1400.0, 9.1), (1900.0, 18.5))
+    field_test_df = st.data_editor(
+        pd.DataFrame.from_records(field_rows, columns=("Measured Load P0 (kN)", "Measured Settlement w0 (mm)")),
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+    )
+
+layers_df = (
+    edited_df.dropna(subset=["Bottom Depth (m)", "Initial Pressuremeter σ'h (kPa)"])
+    .sort_values(by="Bottom Depth (m)")
+    .reset_index(drop=True)
+)
+
+if len(layers_df) > 0:
+    mesh_df, plug_node_idx = build_calc_mesh(layers_df, z_plug)
+
+    P_threshold_zero_base = find_max_constricted_zero_base(
+        mesh_df, plug_node_idx, E, D_out, t_wall, D_open_eff, z_plug
+    )
+    P0_list, w0_tot_list, w0_el_list, w0_fr_list, cum_fric_list = [], [], [], [], []
+    partial_loads = np.linspace(0.0, min(P_threshold_zero_base, P_max_user), 40) if P_threshold_zero_base > 0 else []
+
+    for p_val in partial_loads:
+        res_p = run_constricted_partial(mesh_df, plug_node_idx, E, D_out, t_wall, D_open_eff, z_plug, p_val)
+        P0_list.append(float(res_p["P_node"].item(0)))
+        w0_tot_list.append(float(res_p["w_total"].item(0) * 1000.0))
+        w0_el_list.append(float(res_p["w_elastic"].item(0) * 1000.0))
+        w0_fr_list.append(float(res_p["w_fric"].item(0) * 1000.0))
+        cum_fric_list.append(float(res_p["cum_fric"].item(-1)))
+
+    wb_grid = np.linspace(0.0001, 0.08, 220)
+    max_model_capacity = max(P0_list) if len(P0_list) > 0 else 0.0
+    for wb in wb_grid:
+        res_b = run_constricted_from_base(mesh_df, plug_node_idx, E, D_out, t_wall, D_open_eff, z_plug, base_params, wb)
+        p_curr = float(res_b["P_node"].item(0))
+        w_curr_mm = float(res_b["w_total"].item(0) * 1000.0)
+        max_model_capacity = max(max_model_capacity, p_curr)
+        P0_list.append(p_curr)
+        w0_tot_list.append(w_curr_mm)
+        w0_el_list.append(float(res_b["w_elastic"].item(0) * 1000.0))
+        w0_fr_list.append(float(res_b["w_fric"].item(0) * 1000.0))
+        cum_fric_list.append(float(res_b["cum_fric"].item(-1)))
+        if p_curr >= P_max_user and wb > 0.01:
+            break
+
+    st.markdown("---")
+    st.subheader("2. Interactive Constricted Hollow Pile Evaluation")
+
+    target_P0 = st.slider(
+        "Select Evaluation Head Load P0 (kN):",
+        min_value=0.0,
+        max_value=float(P_max_user),
+        value=min(round(P_threshold_zero_base * 0.7, 1), float(P_max_user)),
+        step=25.0,
+    )
+
+    if target_P0 <= P_threshold_zero_base:
+        eval_res = run_constricted_partial(mesh_df, plug_node_idx, E, D_out, t_wall, D_open_eff, z_plug, target_P0)
+    else:
+        low_wb, high_wb = 0.0, 0.08
+        for _ in range(55):
+            mid_wb = 0.5 * (low_wb + high_wb)
+            res_tmp = run_constricted_from_base(mesh_df, plug_node_idx, E, D_out, t_wall, D_open_eff, z_plug, base_params, mid_wb)
+            if float(res_tmp["P_node"].item(0)) < target_P0:
+                low_wb = mid_wb
+            else:
+                high_wb = mid_wb
+        eval_res = run_constricted_from_base(mesh_df, plug_node_idx, E, D_out, t_wall, D_open_eff, z_plug, base_params, 0.5 * (low_wb + high_wb))
+
+    depths = eval_res["depths"]
+    w_total_node = eval_res["w_total"]
+    w_elastic_node = eval_res["w_elastic"]
+    w_fric_node = eval_res["w_fric"]
+    P_node = eval_res["P_node"]
+    t_peak_seg = eval_res["t_peak"]
+    t_res_seg = eval_res["t_res"]
+    t_mob_seg = eval_res["t_mob"]
+    F_out_seg = eval_res["F_out"]
+    dw_elastic_seg = eval_res["dw_el"]
+    state_seg = eval_res["state"]
+    Q_base_wall_eval = float(eval_res["Q_base_wall"])
+    Q_plug_eval = float(eval_res["Q_plug"])
+    plug_mode_eval = str(eval_res["plug_mode"])
+
+    p0_eval = float(P_node.item(0))
+    w0_tot_eval = float(w_total_node.item(0) * 1000.0)
+    w0_el_eval = float(w_elastic_node.item(0) * 1000.0)
+    w0_fr_eval = float(w_fric_node.item(0) * 1000.0)
+    wall_stress_mpa = (p0_eval / A_wall) / 1000.0
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Applied Head Load P0", f"{p0_eval:,.1f} kN", f"Wall Stress: {wall_stress_mpa:.1f} MPa")
+    m2.metric("Total Head Settlement w0", f"{w0_tot_eval:.2f} mm")
+    m3.metric("Constriction Resistance Q_plug", f"{Q_plug_eval:,.1f} kN", f"At z = {z_plug:.1f} m ({occ_ratio:.0f}% blocked)")
+    m4.metric("Toe Wall End-Bearing Q_wall", f"{Q_base_wall_eval:,.1f} kN", f"Total Outer Shaft: {np.sum(F_out_seg):,.1f} kN")
+
+    if target_P0 > p0_eval + 5.0:
+        st.error(f"כשל גיאוטכני בכלונס החלול: העומס המבוקש ({target_P0:,.0f} kN) עובר את התסבולת המרבית ({max_model_capacity:,.1f} kN).")
+
+    st.info(
+        f"Constriction Status: **{plug_mode_eval}** | Elastic Wall Compression = {w0_el_eval:.2f} mm | Soil/Toe Slip = {w0_fr_eval:.2f} mm"
+    )
+
+    c_vis, c_curve = st.columns([1.0, 1.45])
+    with c_vis:
+        fig_soil = plot_constricted_cross_section(
+            mesh_df, depths, D_out, t_wall, D_open_eff, z_plug, P_node, t_mob_seg, state_seg, Q_base_wall_eval, Q_plug_eval, plug_mode_eval
+        )
+        st.pyplot(fig_soil)
+
+    with c_curve:
+        fig_ls, ax_a = plt.subplots(figsize=(6.8, 5.2))
+        ax_a.plot(w0_tot_list, P0_list, label="Model: Total Settlement (w_total)", color="#1f497d", linewidth=2.4)
+        ax_a.plot(w0_el_list, P0_list, "--", label="Model: Elastic Wall Compression (w_elastic)", color="#2e75b6")
+        ax_a.plot(w0_fr_list, P0_list, "-.", label="Model: Soil/Toe Slip (w_fric)", color="#e67e22")
+
+        clean_field = field_test_df.dropna()
+        if len(clean_field) > 0:
+            ax_a.plot(
+                clean_field["Measured Settlement w0 (mm)"],
+                clean_field["Measured Load P0 (kN)"],
+                "o-",
+                color="#8e44ad",
+                linewidth=1.8,
+                markersize=6,
+                label="Field Load Test (Measured)",
+            )
+
+        ax_a.axhline(P_threshold_zero_base, color="green", linestyle=":", label=f"Zero-Toe-Disp Limit ({P_threshold_zero_base:.0f} kN)")
+        ax_a.scatter([w0_tot_eval], [p0_eval], color="red", s=80, zorder=6, label="Current Evaluation Point")
+        ax_a.set_ylim(0, max(P_max_user, max_model_capacity) * 1.08)
+        ax_a.set_xlim(0, 60)
+        ax_a.set_xlabel("Pile Head Settlement w0 (mm)", fontname="Times New Roman")
+        ax_a.set_ylabel("Pile Head Load P0 (kN)", fontname="Times New Roman")
+        ax_a.set_title("Constricted Hollow Pile Load-Settlement Curve", fontname="Times New Roman", fontweight="bold")
+        ax_a.grid(True, linestyle="--", alpha=0.5)
+        ax_a.legend(fontsize=8)
+        plt.tight_layout()
+        st.pyplot(fig_ls)
+
+    st.markdown("---")
+    st.subheader("2B. 10-Increment Simulated Load Test (Instrumented Constricted Hollow Pile)")
+
+    col_sim1, _ = st.columns([1.2, 1.8])
+    with col_sim1:
+        sim_max_load = st.number_input(
+            "Enter Maximum Load for 10-Step Simulation (kN):",
+            min_value=100.0,
+            max_value=100000.0,
+            value=float(P_max_user),
+            step=250.0,
+            key="sim_hc_max_input",
+        )
+    run_10_steps_btn = st.button("Run 10-Step Constricted Hollow Pile Simulation", type="primary")
+    fig_10_for_excel = None
+    fig_10w_for_excel = None
+    fig_10s_for_excel = None
+
+    if run_10_steps_btn or "sim_hc10_df" in st.session_state:
+        step_loads = np.linspace(0.0, sim_max_load, 11)
+        sim_records = []
+        step_profiles = []
+
+        for step_idx, p_req in enumerate(step_loads):
+            if p_req <= P_threshold_zero_base:
+                res_s = run_constricted_partial(mesh_df, plug_node_idx, E, D_out, t_wall, D_open_eff, z_plug, p_req)
+                failed_step = False
+            else:
+                low_wb, high_wb = 0.0, 0.08
+                for _ in range(55):
+                    mid_wb = 0.5 * (low_wb + high_wb)
+                    res_tmp = run_constricted_from_base(mesh_df, plug_node_idx, E, D_out, t_wall, D_open_eff, z_plug, base_params, mid_wb)
+                    if float(res_tmp["P_node"].item(0)) < p_req:
+                        low_wb = mid_wb
+                    else:
+                        high_wb = mid_wb
+                res_s = run_constricted_from_base(mesh_df, plug_node_idx, E, D_out, t_wall, D_open_eff, z_plug, base_params, 0.5 * (low_wb + high_wb))
+                failed_step = p_req > float(res_s["P_node"].item(0)) + 5.0
+
+            p_act = float(res_s["P_node"].item(0))
+            wt_mm = float(res_s["w_total"].item(0) * 1000.0)
+            we_mm = float(res_s["w_elastic"].item(0) * 1000.0)
+            qp_s = float(res_s["Q_plug"])
