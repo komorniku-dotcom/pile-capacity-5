@@ -283,7 +283,7 @@ def run_constricted_partial(
         "plug_mode": f"Partial Load (Q_plug={Q_plug_actual:.1f} kN, w_base=0)",
     }
 
-
+ 
 def find_max_constricted_zero_base(mesh_df, plug_node_idx, E, D_out, t_wall, D_open, z_plug):
     D_in, D_open_eff, A_gross, A_inner, A_wall, A_constr, U_out, U_in, _ = get_constricted_geometry(D_out, t_wall, D_open)
     depths = [0.0] + mesh_df["Bottom Depth (m)"].tolist()
