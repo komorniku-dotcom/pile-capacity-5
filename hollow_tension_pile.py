@@ -553,7 +553,7 @@ if len(layers_df) > 0:
         w0_fr_list.append(float(wf.item(0) * 1000.0))
         cum_fric_list.append(float(cf.item(-1)))
 
-       wb_grid = np.linspace(0.0001, 0.08, 220)
+    wb_grid = np.linspace(0.0001, 0.08, 220)
     peak_uplift_capacity = max(T0_list) if len(T0_list) > 0 else 0.0
     for wb in wb_grid:
         depths_b, wt, we, wf, Tn, tp_b, tr_b, tm_b, Fo_b, cf, dwe_b, Ww_b, Wp_b, st_b, pmsg_b = run_hollow_tension_from_base(
