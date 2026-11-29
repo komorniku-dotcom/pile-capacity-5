@@ -880,7 +880,7 @@ if len(layers_df) > 0:
             wt_mm = float(res_s["w_total"].item(0) * 1000.0)
             we_mm = float(res_s["w_elastic"].item(0) * 1000.0)
             qp_s = float(res_s["Q_plug"])
-                        qb_s = float(res_s["Q_base_wall"])
+            qb_s = float(res_s["Q_base_wall"])
             st_msg = "OK (Partial)" if p_req <= P_threshold_zero_base else ("Bearing Failure!" if failed_step else str(res_s["plug_mode"]))
 
             sim_records.append({
