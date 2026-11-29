@@ -265,6 +265,163 @@ def run_constricted_partial(
     w_fric_node = np.maximum(w_total_node - w_elastic_node, 0.0)
     cum_fric_seg = np.cumsum(F_out_seg)
 
+       return {
+        "depths": depths,
+        "w_total": w_total_node,
+        "w_elastic": w_elastic_node,
+        "w_fric": w_fric_node,
+        "P_node": P_node,
+        "t_peak": t_peak_seg,
+        "t_res": t_res_seg,
+        "t_mob": t_mob_seg,
+        "F_out": F_out_seg,
+        "cum_fric": cum_fric_seg,
+        "dw_el": dw_elastic_seg,
+        "state": state_seg,
+        "Q_base_wall": 0.0,
+        "Q_plug": Q_plug_actual,
+        "plug_mode": f"Partial Load (Q_plug={Q_plug_actual:.1f} kN, w_base=0)",
+    }
+
+
+def find_max_constricted_zero_base(mesh_df, plug_node_idx, E, D_out, t_wall, D_open, z_plug):
+    D_in, D_open_eff, A_gross, A_inner, A_wall, A_constr, U_out, U_in, _ = get_constricted_geometry(D_out, t_wall, D_open)
+    depths = [0.0] + mesh_df["Bottom Depth (m)"].tolist()
+    max_possible_P = 0.0
+    for idx in range(len(mesh_df)):
+        dz_s = max(depths[idx + 1] - depths[idx], 0.01)
+        sig_h = mesh_df.at[idx, "Initial Pressuremeter σ'h (kPa)"]
+        t_p = sig_h * np.tan(np.radians(mesh_df.at[idx, "Peak Friction δ_peak (°)"]))
+        max_possible_P += (U_out + U_in) * dz_s * t_p
+
+    if max_possible_P <= 0:
+        return 0.0
+
+    low_P, high_P = 0.0, max_possible_P * 1.2
+    for _ in range(60):
+        mid_P = 0.5 * (low_P + high_P)
+        res = run_constricted_partial(mesh_df, plug_node_idx, E, D_out, t_wall, D_open, z_plug, mid_P)
+        if float(res["P_node"].item(-1)) <= 1e-3:
+            low_P = mid_P
+        else:
+            high_P = mid_P
+    return low_P
+
+
+def run_constricted_from_base(
+    mesh_df, plug_node_idx, E, D_out, t_wall, D_open, z_plug, base_params, w_base_m
+):
+    D_in, D_open_eff, A_gross, A_inner, A_wall, A_constr, U_out, U_in, _ = get_constricted_geometry(D_out, t_wall, D_open)
+    n_s = len(mesh_df)
+    depths = [0.0] + mesh_df["Bottom Depth (m)"].tolist()
+
+    w_total_node = np.zeros(n_s + 1)
+    w_elastic_node = np.zeros(n_s + 1)
+    P_node = np.zeros(n_s + 1)
+
+    t_peak_seg = np.zeros(n_s)
+    t_res_seg = np.zeros(n_s)
+    t_mob_seg = np.zeros(n_s)
+    F_out_seg = np.zeros(n_s)
+    dw_elastic_seg = np.zeros(n_s)
+    state_seg = [""] * n_s
+
+    q_b_toe = calc_base_pressure(w_base_m, base_params)
+    Q_base_wall = q_b_toe * A_wall
+    Q_base_inner_soil = q_b_toe * A_inner
+
+    w_total_node[n_s] = w_base_m
+    w_elastic_node[n_s] = 0.0
+    P_node[n_s] = Q_base_wall
+
+    F_inner_below = 0.0
+
+    for i in range(n_s - 1, plug_node_idx - 1, -1):
+        dz = max(depths[i + 1] - depths[i], 0.01)
+        sig_h = mesh_df.at[i, "Initial Pressuremeter σ'h (kPa)"]
+        t_p = sig_h * np.tan(np.radians(mesh_df.at[i, "Peak Friction δ_peak (°)"]))
+        t_r = sig_h * np.tan(np.radians(mesh_df.at[i, "Residual Friction δ_res (°)"]))
+        w_p = mesh_df.at[i, "Peak Disp w_peak (mm)"] / 1000.0
+        w_r = mesh_df.at[i, "Residual Disp w_res (mm)"] / 1000.0
+
+        w_top_est = w_total_node[i + 1] + (P_node[i + 1] * dz) / (E * A_wall)
+        w_mid = 0.5 * (w_total_node[i + 1] + w_top_est)
+
+        t_mob, state = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
+        F_out = U_out * dz * t_mob
+        F_in = U_in * dz * t_mob
+        F_inner_below += F_in
+
+        P_node[i] = P_node[i + 1] + F_out
+        P_mean = 0.5 * (P_node[i] + P_node[i + 1])
+
+        dw_el = (P_mean * dz) / (E * A_wall)
+        dw_elastic_seg[i] = dw_el
+        w_elastic_node[i] = w_elastic_node[i + 1] + dw_el
+        w_total_node[i] = w_total_node[i + 1] + dw_el
+
+        t_peak_seg[i] = t_p
+        t_res_seg[i] = t_r
+        t_mob_seg[i] = t_mob
+        F_out_seg[i] = F_out
+        state_seg[i] = state
+
+    w_at_plug = float(w_total_node.item(plug_node_idx))
+    idx_plug_soil = min(plug_node_idx, n_s - 1)
+    q_plug_ult = float(mesh_df.at[idx_plug_soil, "Initial Pressuremeter σ'h (kPa)"]) * 9.0
+    plug_bearing_params = {"model_type": "Hyperbolic (Chin-Kondner)", "q_ult": q_plug_ult, "k_b": q_plug_ult / 0.015}
+
+    q_plug_mob = calc_base_pressure(w_at_plug, plug_bearing_params)
+    Q_plug_bearing = q_plug_mob * A_constr
+    Q_core_capacity = F_inner_below + Q_base_inner_soil
+
+    if A_constr <= 1e-6:
+        Q_plug = 0.0
+        plug_mode = "No Constriction (Open Pipe)"
+    elif Q_plug_bearing <= Q_core_capacity:
+        Q_plug = Q_plug_bearing
+        plug_mode = f"Plugged / Core Locked at z={z_plug:.1f}m (Q_plug={Q_plug:.1f} kN)"
+    else:
+        Q_plug = Q_core_capacity
+        plug_mode = f"Core Slip Through Constriction (Capped at {Q_plug:.1f} kN)"
+
+    P_just_above_plug = float(P_node.item(plug_node_idx)) + Q_plug
+
+    for i in range(plug_node_idx - 1, -1, -1):
+        P_below_seg = P_just_above_plug if i == plug_node_idx - 1 else float(P_node.item(i + 1))
+        dz = max(depths[i + 1] - depths[i], 0.01)
+        sig_h = mesh_df.at[i, "Initial Pressuremeter σ'h (kPa)"]
+        t_p = sig_h * np.tan(np.radians(mesh_df.at[i, "Peak Friction δ_peak (°)"]))
+        t_r = sig_h * np.tan(np.radians(mesh_df.at[i, "Residual Friction δ_res (°)"]))
+        w_p = mesh_df.at[i, "Peak Disp w_peak (mm)"] / 1000.0
+        w_r = mesh_df.at[i, "Residual Disp w_res (mm)"] / 1000.0
+
+        w_top_est = w_total_node[i + 1] + (P_below_seg * dz) / (E * A_wall)
+        w_mid = 0.5 * (w_total_node[i + 1] + w_top_est)
+
+        t_mob, state = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
+        F_out = U_out * dz * t_mob
+
+        P_node[i] = P_below_seg + F_out
+        P_mean = 0.5 * (P_node[i] + P_below_seg)
+
+        dw_el = (P_mean * dz) / (E * A_wall)
+        dw_elastic_seg[i] = dw_el
+        w_elastic_node[i] = w_elastic_node[i + 1] + dw_el
+        w_total_node[i] = w_total_node[i + 1] + dw_el
+
+        t_peak_seg[i] = t_p
+        t_res_seg[i] = t_r
+        t_mob_seg[i] = t_mob
+        F_out_seg[i] = F_out
+        state_seg[i] = state
+
+    if plug_node_idx == 0:
+        P_node.put(0, P_just_above_plug)
+
+    w_fric_node = np.maximum(w_total_node - w_elastic_node, 0.0)
+    cum_fric_seg = np.cumsum(F_out_seg)
+
     return {
         "depths": depths,
         "w_total": w_total_node,
@@ -275,6 +432,16 @@ def run_constricted_partial(
         "t_res": t_res_seg,
         "t_mob": t_mob_seg,
         "F_out": F_out_seg,
+        "cum_fric": cum_fric_seg,
+        "dw_el": dw_elastic_seg,
+        "state": state_seg,
+        "Q_base_wall": Q_base_wall,
+        "Q_plug": Q_plug,
+        "plug_mode": plug_mode,
+    }
+
+
+
 def plot_constricted_cross_section(
     mesh_df, depths, D_out, t_wall, D_open, z_plug, P_node, t_mob_seg, state_seg, Q_base_wall, Q_plug, plug_mode
 ):
