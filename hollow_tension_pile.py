@@ -560,15 +560,15 @@ if len(layers_df) > 0:
             layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, wb
         )
 
-        t_curr = float(Tn.item(0))
-        w_curr_mm = float(wt.item(0) * 1000.0)
-        peak_uplift_capacity = max(peak_uplift_capacity, t_curr)
-        T0_list.append(t_curr)
-        w0_tot_list.append(w_curr_mm)
-        w0_el_list.append(float(we.item(0) * 1000.0))
-        w0_fr_list.append(float(wf.item(0) * 1000.0))
-        cum_fric_list.append(float(cf.item(-1)))
-        if t_curr >= T_max_user and wb > 0.01:
+         t_curr = float(Tn.item(0))
+         w_curr_mm = float(wt.item(0) * 1000.0)
+         peak_uplift_capacity = max(peak_uplift_capacity, t_curr)
+         T0_list.append(t_curr)
+         w0_tot_list.append(w_curr_mm)
+         w0_el_list.append(float(we.item(0) * 1000.0))
+         w0_fr_list.append(float(wf.item(0) * 1000.0))
+         cum_fric_list.append(float(cf.item(-1)))
+         if t_curr >= T_max_user and wb > 0.01:
             break
 
     st.markdown("---")
