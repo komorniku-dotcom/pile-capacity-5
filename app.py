@@ -519,3 +519,18 @@ edited_df = st.data_editor(
 )
 
 if len(edited_df) > 0:
+    cleaned_edit = edited_df.copy()
+    cleaned_edit["Layer Thickness (m)"] = pd.to_numeric(cleaned_edit["Layer Thickness (m)"], errors="coerce").fillna(1.0)
+    cleaned_edit["Soil Type"] = cleaned_edit["Soil Type"].fillna("Dense Sand")
+    cleaned_edit["Initial Pressuremeter σ'h (kPa)"] = pd.to_numeric(cleaned_edit["Initial Pressuremeter σ'h (kPa)"], errors="coerce").fillna(100.0)
+    cleaned_edit["Peak Friction δ_peak (°)"] = pd.to_numeric(cleaned_edit["Peak Friction δ_peak (°)"], errors="coerce").fillna(30.0)
+    cleaned_edit["Peak Disp w_peak (mm)"] = pd.to_numeric(cleaned_edit["Peak Disp w_peak (mm)"], errors="coerce").fillna(3.0)
+    cleaned_edit["Residual Friction δ_res (°)"] = pd.to_numeric(cleaned_edit["Residual Friction δ_res (°)"], errors="coerce").fillna(25.0)
+    cleaned_edit["Residual Disp w_res (mm)"] = pd.to_numeric(cleaned_edit["Residual Disp w_res (mm)"], errors="coerce").fillna(8.0)
+
+    synced_df = sync_depths_and_thickness(cleaned_edit)
+    if not synced_df.equals(st.session_state["sc_layers_df"]):
+        st.session_state["sc_layers_df"] = synced_df
+        st.rerun()
+
+layers_df = st.session_state["sc_layers_df"].copy().reset_index(drop=True)
