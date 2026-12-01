@@ -708,7 +708,7 @@ if len(layers_df) > 0:
         st.session_state["sim_t10_df"] = pd.DataFrame(sim_records)
         st.session_state["sim_t10_profiles"] = step_profiles
 
-                sim_t10_df = st.session_state["sim_t10_df"]
+        sim_t10_df = st.session_state["sim_t10_df"]
         st.dataframe(sim_t10_df, use_container_width=True, hide_index=True)
 
         fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.2))
