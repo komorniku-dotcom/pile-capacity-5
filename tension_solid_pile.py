@@ -847,7 +847,7 @@ if len(layers_df) > 0:
     fig_ds, ax_ds = plt.subplots(figsize=(10.5, 5.2))
     cmap = plt.get_cmap("tab10")
 
-        max_w_plot = max(
+    max_w_plot = max(
         float(layers_df["Residual Disp w_res (mm)"].max()) * 1.4,
         float(np.max(w_total_node) * 1000.0 * 1.1),
         12.0,
