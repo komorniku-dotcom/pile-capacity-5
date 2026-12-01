@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="Pile Geomechanical Model V11", layout="wide")
+st.set_page_config(page_title="Pile Geomechanical Model - Solid Compression", layout="wide")
 
 plt.rcParams["font.family"] = "serif"
 plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
@@ -13,25 +13,31 @@ plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
 st.markdown(
     """
     <style>
-    h1, h2, h3, .stSubheader, .prof-header {
+    html, body, [class*="css"], .stApp, h1, h2, h3, h4, p, label, button, input, select, textarea, .stSubheader, .prof-header, .sub-title {
         font-family: 'Times New Roman', Times, serif !important;
     }
     .prof-header {
         color: #2e86c1;
-        font-size: 32px;
+        font-size: 26px;
         font-weight: bold;
         text-align: center;
-        margin-bottom: 6px;
-        letter-spacing: 0.5px;
+        line-height: 1.15;
+        margin-bottom: 2px;
+    }
+    .sub-title {
+        color: #1f497d;
+        font-size: 20px;
+        font-weight: bold;
+        text-align: center;
+        line-height: 1.2;
+        margin-bottom: 8px;
     }
     </style>
     <div class="prof-header">Prof. Uri Komornik</div>
+    <div class="sub-title">Pile Geomechanical Model — Solid Compression Pile &amp; Load Test</div>
     """,
     unsafe_allow_html=True,
 )
-
-
-st.title("Pile Geomechanical Model - Soil Cross Section & Load Test Comparison")
 st.markdown("---")
 
 SOIL_COLORS = {
@@ -130,8 +136,8 @@ def run_pile_model_partial_load(layers_df, E, D, target_P0):
     dw_elastic_seg = np.zeros(n_s)
     state_seg = [""] * n_s
 
-    w_total_node[0] = 0.5 * (low_w + high_w)
-    P_node[0] = target_P0
+    w_total_node.put(0, 0.5 * (low_w + high_w))
+    P_node.put(0, target_P0)
 
     for idx in range(n_s):
         dz_s = max(depths[idx + 1] - depths[idx], 0.01)
@@ -170,7 +176,7 @@ def run_pile_model_partial_load(layers_df, E, D, target_P0):
     w_elastic_node = np.append(np.cumsum(dw_elastic_seg[::-1])[::-1], 0.0)
     w_fric_node = np.maximum(w_total_node - w_elastic_node, 0.0)
     cum_fric_seg = np.cumsum(F_fric_seg)
-    q_base = float(P_node[-1]) / A
+    q_base = float(P_node.item(-1)) / A
 
     return (
         depths,
@@ -209,7 +215,7 @@ def find_max_friction_load_zero_base(layers_df, E, D):
         mid_P = 0.5 * (low_P + high_P)
         res = run_pile_model_partial_load(layers_df, E, D, mid_P)
         P_node_res = res[4]
-        if float(P_node_res[-1]) <= 1e-3:
+        if float(P_node_res.item(-1)) <= 1e-3:
             low_P = mid_P
         else:
             high_P = mid_P
@@ -275,7 +281,7 @@ def run_pile_model_from_base(
 
     w_fric_node = np.maximum(w_total_node - w_elastic_node, 0.0)
     cum_fric_seg = np.cumsum(F_fric_seg)
-    q_base = float(P_node[-1]) / A
+    q_base = float(P_node.item(-1)) / A
 
     return (
         depths,
@@ -292,748 +298,10 @@ def run_pile_model_from_base(
         q_base,
         state_seg,
     )
-def evaluate_single_load_step(
-    layers_df, E, D, target_p, f_fric_zero_base, base_model_type, b_parab, q_ult_hyp, k_init_hyp, base_table_df
-):
-    if target_p <= f_fric_zero_base:
-        res = run_pile_model_partial_load(layers_df, E, D, target_p)
-        p_actual = float(res[4][0])
-        w_tot = float(res[1][0] * 1000.0)
-        w_el = float(res[2][0] * 1000.0)
-        w_fr = float(res[3][0] * 1000.0)
-        p_base = float(res[4][-1])
-        return p_actual, w_tot, w_el, w_fr, p_base, "OK (Friction)"
-
-    low_wb, high_wb = 0.0, 0.5
-    for _ in range(55):
-        mid_wb = 0.5 * (low_wb + high_wb)
-        res_tmp = run_pile_model_from_base(
-            layers_df, E, D, mid_wb, base_model_type, b_parab, q_ult_hyp, k_init_hyp, base_table_df
-        )
-        if float(res_tmp[4][0]) < target_p:
-            low_wb = mid_wb
-        else:
-            high_wb = mid_wb
-
-    res = run_pile_model_from_base(
-        layers_df, E, D, 0.5 * (low_wb + high_wb), base_model_type, b_parab, q_ult_hyp, k_init_hyp, base_table_df
-    )
-    p_actual = float(res[4][0])
-    w_tot = float(res[1][0] * 1000.0)
-    w_el = float(res[2][0] * 1000.0)
-    w_fr = float(res[3][0] * 1000.0)
-    p_base = float(res[4][-1])
-    status = "Plunging Failure!" if target_p > p_actual + 5.0 else "OK (Shaft + Base)"
-    return p_actual, w_tot, w_el, w_fr, p_base, status
 
 
-def plot_pile_soil_cross_section(layers_df, depths, D, P_node, t_mob_seg, state_seg, q_base):
-    fig, ax = plt.subplots(figsize=(5.6, 6.2))
 def plot_pile_soil_cross_section(layers_df, depths, D, P_node, t_mob_seg, state_seg, q_base):
     fig, ax = plt.subplots(figsize=(5.6, 6.2))
     max_depth = depths[-1]
     fallback_colors = ("#fdebd0", "#fad7a0", "#f5cba7", "#edbb99", "#e59866", "#d5dbdb")
 
-    for i in range(len(layers_df)):
-        z_top, z_bot = depths[i], depths[i + 1]
-        dz = z_bot - z_top
-        s_type = str(layers_df.at[i, "Soil Type"]).strip()
-        sig_h = layers_df.at[i, "Initial Pressuremeter σ'h (kPa)"]
-
-        color = SOIL_COLORS.get(s_type, fallback_colors[i % len(fallback_colors)])
-        for key, val in SOIL_COLORS.items():
-            if key.lower() in s_type.lower():
-                color = val
-                break
-
-        rect_soil = patches.Rectangle((-3.0, z_top), 6.0, dz, facecolor=color, edgecolor="white", linewidth=1.2, alpha=0.9)
-        ax.add_patch(rect_soil)
-
-        z_mid = 0.5 * (z_top + z_bot)
-        ax.text(-2.85, z_mid, f"{s_type}\nσ'h = {sig_h:.0f} kPa", va="center", ha="left", fontsize=8.5, fontweight="bold", color="#2c3e50")
-        ax.text(2.85, z_mid, f"t = {t_mob_seg.item(i):.1f} kPa\n[{state_seg[i]}]", va="center", ha="right", fontsize=8, color="#1a5276")
-
-    pile_half_w = 0.45
-    rect_pile = patches.Rectangle((-pile_half_w, 0.0), pile_half_w * 2, max_depth, facecolor="#7f8c8d", edgecolor="#2c3e50", linewidth=2, zorder=4)
-    ax.add_patch(rect_pile)
-
-    p_head_val = float(P_node.item(0))
-    ax.annotate(
-        f"P0 = {p_head_val:,.0f} kN",
-        xy=(0, 0),
-        xytext=(0, -max_depth * 0.12),
-        ha="center",
-        va="bottom",
-        fontsize=9.5,
-        fontweight="bold",
-        color="#c0392b",
-        arrowprops=dict(facecolor="#c0392b", edgecolor="#c0392b", width=2.5, headwidth=8),
-    )
-
-    ax.annotate(
-        f"P_base = {float(P_node.item(-1)):,.0f} kN (q = {q_base:,.0f} kPa)",
-        xy=(0, max_depth),
-        xytext=(0, max_depth + max_depth * 0.13),
-        ha="center",
-        va="top",
-        fontsize=8.5,
-        fontweight="bold",
-        color="#117864",
-        arrowprops=dict(facecolor="#117864", edgecolor="#117864", width=2, headwidth=7),
-    )
-
-    ax.set_xlim(-3.0, 3.0)
-    ax.set_ylim(max_depth + max_depth * 0.18, -max_depth * 0.18)
-    ax.set_xticks([])
-    ax.set_ylabel("Depth (m)", fontname="Times New Roman")
-    ax.set_title(f"Pile Cross-Section (D = {D}m, L = {max_depth:.1f}m)", fontsize=11, fontweight="bold", fontname="Times New Roman")
-
-    plt.tight_layout()
-    return fig
-
-
-def build_preset_df(preset_name, f_peak, f_res):
-    cols = (
-        "Bottom Depth (m)",
-        "Soil Type",
-        "Initial Pressuremeter σ'h (kPa)",
-        "Peak Friction δ_peak (°)",
-        "Peak Disp w_peak (mm)",
-        "Residual Friction δ_res (°)",
-        "Residual Disp w_res (mm)",
-    )
-    if preset_name == "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)":
-        rows = (
-            (1.0, "Fill", 40.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
-            (2.0, "Fill", 45.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
-            (3.0, "Silt", 55.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
-            (4.0, "Silt", 65.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
-            (5.0, "Marl", 85.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
-            (6.0, "Marl", 95.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
-            (7.0, "Clay", 105.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 10.0),
-            (8.0, "Dense Sand", 130.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
-            (9.0, "Dense Sand", 145.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
-            (10.0, "Dense Sand", 160.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
-        )
-        return pd.DataFrame.from_records(rows, columns=cols)
-
-    params = {
-        "Dense Sand": (80.0, 10.0, 35.8, 2.0, 30.1, 6.0),
-        "Loose Sand": (50.0, 5.0, 28.0, 3.5, 26.5, 8.0),
-        "Marl": (75.0, 8.0, 29.0, 3.0, 22.0, 9.0),
-        "Silt": (55.0, 6.0, 27.0, 3.5, 23.0, 8.5),
-        "Clay": (60.0, 5.0, 24.0, 3.0, 16.0, 10.0),
-    }
-    s0, ds, dp, wp, dr, wr = params.get(preset_name)
-    rows = tuple(
-        (float(i + 1), preset_name, s0 + i * ds, round(dp * f_peak, 1), wp, round(dr * f_res, 1), wr)
-        for i in range(10)
-    )
-    return pd.DataFrame.from_records(rows, columns=cols)
-
-
-st.sidebar.header("1. Pile Properties & Soil Preset")
-pile_mat = st.sidebar.selectbox("Pile Material", ("Concrete", "Steel", "HDPE Plastic", "Wood"))
-e_map = {"Concrete": 30000000, "Steel": 210000000, "HDPE Plastic": 1500000, "Wood": 11000000}
-default_E = e_map.get(pile_mat)
-E = st.sidebar.number_input("Elastic Modulus E (kPa)", value=default_E, step=1000000)
-D = st.sidebar.number_input("Pile Diameter D (m)", min_value=0.2, max_value=3.0, value=0.6, step=0.05)
-L_pile = st.sidebar.number_input("Pile Length L (m)", min_value=1.0, max_value=100.0, value=10.0, step=0.5)
-
-soil_preset = st.sidebar.selectbox(
-    "Soil Profile Preset",
-    ("Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)", "Dense Sand", "Loose Sand", "Clay", "Marl", "Silt"),
-)
-
-f_map = {"Concrete": (1.0, 1.0), "Steel": (0.67, 0.76), "HDPE Plastic": (0.45, 0.55), "Wood": (0.85, 0.85)}
-f_peak, f_res = f_map.get(pile_mat)
-default_layers = build_preset_df(soil_preset, f_peak, f_res)
-default_layers["Bottom Depth (m)"] = (default_layers["Bottom Depth (m)"] * (L_pile / 10.0)).round(2)
-
-st.sidebar.markdown("---")
-st.sidebar.header("2. Load Range & Base Resistance")
-P_max_user = st.sidebar.number_input("Max Load for Curve P_max (kN):", min_value=100.0, max_value=50000.0, value=5000.0, step=100.0)
-
-base_model_type = st.sidebar.radio(
-    "Base Resistance Model:",
-    ("Hyperbolic (Classic Load Test)", "Parabolic (B * sqrt(w))", "Custom Load Test Table"),
-)
-
-B_parab, q_ult_hyp, k_init_hyp = 1500.0, 3500.0, 150000.0
-base_rows = ((0.0, 0.0), (2.0, 180.0), (5.0, 380.0), (10.0, 620.0), (20.0, 900.0), (40.0, 1150.0), (80.0, 1300.0))
-default_base_table = pd.DataFrame.from_records(base_rows, columns=("Base Settlement (mm)", "Base Load (kN)"))
-
-if base_model_type == "Hyperbolic (Classic Load Test)":
-    q_ult_hyp = st.sidebar.number_input("Ultimate Base Stress q_ult (kPa)", value=3500.0, step=250.0)
-    k_init_hyp = st.sidebar.number_input("Initial Base Stiffness k_init (kPa/m)", value=150000.0, step=10000.0)
-elif base_model_type == "Parabolic (B * sqrt(w))":
-    B_parab = st.sidebar.number_input("Parabolic Base Factor B (kN/m^0.5)", value=1500.0, step=100.0)
-else:
-    st.sidebar.write("Edit Base Load Test Table:")
-    default_base_table = st.sidebar.data_editor(default_base_table, num_rows="dynamic", hide_index=True)
-
-st.subheader("1. Soil Layers Input Table (Editable)")
-edited_df = st.data_editor(
-    default_layers,
-    num_rows="dynamic",
-    use_container_width=True,
-    hide_index=True,
-    column_config={
-        "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True)
-    },
-)
-
-with st.expander("Optional: Field Load Test Data for Comparison on Graph"):
-    field_rows = ((0.0, 0.0), (400.0, 1.2), (800.0, 3.1), (1200.0, 6.5), (1600.0, 14.0))
-    field_test_df = st.data_editor(
-        pd.DataFrame.from_records(field_rows, columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)")),
-        num_rows="dynamic",
-        use_container_width=True,
-        hide_index=True,
-    )
-
-layers_df = (
-    edited_df.dropna(subset=["Bottom Depth (m)", "Initial Pressuremeter σ'h (kPa)"])
-    .sort_values(by="Bottom Depth (m)")
-    .reset_index(drop=True)
-)
-
-if len(layers_df) > 0:
-    F_fric_at_zero_base = find_max_friction_load_zero_base(layers_df, E, D)
-    P0_list, w0_tot_list, w0_el_list, w0_fr_list, Pbase_list, cum_fric_list = [], [], [], [], [], []
-    partial_loads = []
-
-    if F_fric_at_zero_base > 0:
-        partial_loads = np.linspace(0.0, min(F_fric_at_zero_base, P_max_user), 40)
-
-    for p_val in partial_loads:
-        _, wt, we, wf, Pn, _, _, _, _, cf, _, _, _ = run_pile_model_partial_load(layers_df, E, D, p_val)
-        P0_list.append(float(Pn.item(0)))
-        w0_tot_list.append(float(wt.item(0) * 1000.0))
-        w0_el_list.append(float(we.item(0) * 1000.0))
-        w0_fr_list.append(float(wf.item(0) * 1000.0))
-        Pbase_list.append(0.0)
-        cum_fric_list.append(float(cf.item(-1)))
-
-    if P_max_user > F_fric_at_zero_base:
-        wb_grid = np.linspace(0.0001, 0.15, 250)
-        last_w_mm = w0_tot_list[-1] if len(w0_tot_list) > 0 else 0.0
-        for wb in wb_grid:
-            _, wt, we, wf, Pn, _, _, _, _, cf, _, _, _ = run_pile_model_from_base(
-                layers_df, E, D, wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
-            )
-            p_curr = float(Pn.item(0))
-            w_curr_mm = float(wt.item(0) * 1000.0)
-            if w_curr_mm > last_w_mm and p_curr >= F_fric_at_zero_base * 0.85:
-                P0_list.append(p_curr)
-                w0_tot_list.append(w_curr_mm)
-                w0_el_list.append(float(we.item(0) * 1000.0))
-                w0_fr_list.append(float(wf.item(0) * 1000.0))
-                Pbase_list.append(float(Pn.item(-1)))
-                cum_fric_list.append(float(cf.item(-1)))
-                last_w_mm = w_curr_mm
-
-            if p_curr >= P_max_user:
-                break
-
-    st.markdown("---")
-    st.subheader("2. Interactive Load Evaluation & Simulation Results")
-
-    target_P0 = st.slider(
-        "Select Evaluation Head Load P0 (kN):",
-        min_value=0.0,
-        max_value=float(P_max_user),
-        value=min(round(F_fric_at_zero_base * 0.5, 1), float(P_max_user)),
-        step=10.0,
-    )
-
-    if target_P0 <= F_fric_at_zero_base:
-        (
-            depths,
-            w_total_node,
-            w_elastic_node,
-            w_fric_node,
-            P_node,
-            t_peak_seg,
-            t_res_seg,
-            t_mob_seg,
-            F_fric_seg,
-            cum_fric_seg,
-            dw_elastic_seg,
-            q_base,
-            state_seg,
-        ) = run_pile_model_partial_load(layers_df, E, D, target_P0)
-    else:
-        low_wb, high_wb = 0.0, 0.5
-        for _ in range(55):
-            mid_wb = 0.5 * (low_wb + high_wb)
-            res_tmp = run_pile_model_from_base(
-                layers_df, E, D, mid_wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
-            )
-            P_node_tmp = res_tmp[4]
-            if float(P_node_tmp.item(0)) < target_P0:
-                low_wb = mid_wb
-            else:
-                high_wb = mid_wb
-
-        (
-            depths,
-            w_total_node,
-            w_elastic_node,
-            w_fric_node,
-            P_node,
-            t_peak_seg,
-            t_res_seg,
-            t_mob_seg,
-            F_fric_seg,
-            cum_fric_seg,
-            dw_elastic_seg,
-            q_base,
-            state_seg,
-        ) = run_pile_model_from_base(
-            layers_df, E, D, 0.5 * (low_wb + high_wb), base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
-        )
-
-    p0_eval = float(P_node.item(0))
-    w0_tot_eval = float(w_total_node.item(0) * 1000.0)
-    w0_el_eval = float(w_elastic_node.item(0) * 1000.0)
-    w0_fr_eval = float(w_fric_node.item(0) * 1000.0)
-
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Head Load P0", f"{p0_eval:,.1f} kN", f"{p0_eval/10.0:,.1f} ton")
-    m2.metric("Total Head Disp w0", f"{w0_tot_eval:.2f} mm")
-    m3.metric("Base Load P_base", f"{float(P_node.item(-1)):,.1f} kN", f"q_base: {q_base:,.0f} kPa")
-    m4.metric("Friction Load (q_base=0)", f"{F_fric_at_zero_base:,.1f} kN")
-
-    if target_P0 > p0_eval + 5.0:
-        st.error(f"כשל (הרס מלא): העומס המבוקש ({target_P0:,.0f} kN) גבוה מתסבולת ההרס של הכלונס ({p0_eval:,.1f} kN).")
-
-    st.info(
-        f"Head Displacement Breakdown: Elastic = {w0_el_eval:.2f} mm | Friction/Soil = {w0_fr_eval:.2f} mm | Total = {w0_tot_eval:.2f} mm"
-    )
-
-    c_vis, c_curve = st.columns([1.0, 1.45])
-    fig_soil = plot_pile_soil_cross_section(layers_df, depths, D, P_node, t_mob_seg, state_seg, q_base)
-    c_vis.pyplot(fig_soil)
-
-    fig_ls, ax_a = plt.subplots(figsize=(6.8, 5.2))
-    ax_a.plot(w0_tot_list, P0_list, label="Model: Total Disp (w_total)", color="#1f497d", linewidth=2.4)
-    ax_a.plot(w0_el_list, P0_list, "--", label="Model: Elastic Shortening (w_elastic)", color="#2e75b6")
-    ax_a.plot(w0_fr_list, P0_list, "-.", label="Model: Friction/Base Disp (w_fric)", color="#e67e22")
-
-    clean_field = field_test_df.dropna()
-    if len(clean_field) > 0:
-        ax_a.plot(
-            clean_field.get("Measured Head Settlement w0 (mm)"),
-            clean_field.get("Measured Head Load P0 (kN)"),
-            "o-",
-            color="#8e44ad",
-            linewidth=1.8,
-            markersize=6,
-            label="Field Load Test (Measured)",
-        )
-
-    ax_a.axhline(F_fric_at_zero_base, color="green", linestyle=":", label=f"Friction Limit q_base=0 ({F_fric_at_zero_base:.0f} kN)")
-    ax_a.scatter([w0_tot_eval], [p0_eval], color="red", s=80, zorder=6, label="Current Evaluation Point")
-    ax_a.set_ylim(0, P_max_user * 1.05)
-    ax_a.set_xlim(0, 50)
-    ax_a.set_xlabel("Pile Head Settlement w0 (mm)", fontname="Times New Roman")
-    ax_a.set_ylabel("Pile Head Load P0 (kN)", fontname="Times New Roman")
-    ax_a.set_title(f"Load-Settlement Curve (0 to {P_max_user:,.0f} kN)", fontname="Times New Roman", fontweight="bold")
-    ax_a.grid(True, linestyle="--", alpha=0.5)
-    ax_a.legend(fontsize=8)
-    plt.tight_layout()
-    c_curve.pyplot(fig_ls)
-    st.markdown("---")
-    st.subheader("2B. 10-Increment Simulated Load Test vs. Field Test (Instrumented Pile)")
-
-    col_sim1, col_sim2 = st.columns([1.2, 1.8])
-    with col_sim1:
-        sim_max_load = st.number_input(
-            "Enter Maximum Load for 10-Step Simulation (kN):",
-            min_value=50.0,
-            max_value=50000.0,
-            value=float(P_max_user),
-            step=100.0,
-            key="sim_max_load_input",
-        )
-    run_10_steps_btn = st.button("Run 10-Step Load Test Simulation", type="primary")
-    fig_10_for_excel = None
-    fig_10w_for_excel = None
-    fig_10s_for_excel = None
-
-    if run_10_steps_btn or "sim_10_df" in st.session_state:
-        A_pile = np.pi * (D ** 2) / 4.0
-        step_loads = np.linspace(0.0, sim_max_load, 11)
-        sim_records = []
-        step_profiles = []
-
-        for step_idx, p_req in enumerate(step_loads):
-            if p_req <= F_fric_at_zero_base:
-                res_s = run_pile_model_partial_load(layers_df, E, D, p_req)
-            else:
-                low_wb, high_wb = 0.0, 0.5
-                for _ in range(55):
-                    mid_wb = 0.5 * (low_wb + high_wb)
-                    res_tmp = run_pile_model_from_base(
-                        layers_df, E, D, mid_wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
-                    )
-                    if float(res_tmp[4][0]) < p_req:
-                        low_wb = mid_wb
-                    else:
-                        high_wb = mid_wb
-                res_s = run_pile_model_from_base(
-                    layers_df, E, D, 0.5 * (low_wb + high_wb), base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
-                )
-
-            d_s = res_s[0]
-            wt_s = res_s[1]
-            we_s = res_s[2]
-            wf_s = res_s[3]
-            Pn_s = res_s[4]
-            qb_s = res_s[11]
-
-            p_act = float(Pn_s[0])
-            wt_mm = float(wt_s[0] * 1000.0)
-            we_mm = float(we_s[0] * 1000.0)
-            wf_mm = float(wf_s[0] * 1000.0)
-            pb_kn = float(Pn_s[-1])
-            st_msg = "OK (Friction)" if p_req <= F_fric_at_zero_base else ("Plunging Failure!" if p_req > p_act + 5.0 else "OK (Shaft + Base)")
-
-            sim_records.append({
-                "Step": step_idx,
-                "Target Load (kN)": round(float(p_req), 1),
-                "Achieved Load P0 (kN)": round(p_act, 1),
-                "Head Settlement w0 (mm)": round(wt_mm, 2),
-                "Elastic Comp. (mm)": round(we_mm, 2),
-                "Soil/Base Disp. (mm)": round(wf_mm, 2),
-                "Base Load P_base (kN)": round(pb_kn, 1),
-                "Base Stress q_base (kPa)": round(float(qb_s), 1),
-                "Status": st_msg,
-            })
-
-            step_profiles.append({
-                "step": step_idx,
-                "P0": p_act,
-                "depths": d_s,
-                "w_mm": wt_s * 1000.0,
-                "sigma_kPa": Pn_s / A_pile,
-                "P_kN": Pn_s,
-            })
-
-        st.session_state["sim_10_df"] = pd.DataFrame(sim_records)
-        st.session_state["sim_10_profiles"] = step_profiles
-
-        sim_10_df = st.session_state["sim_10_df"]
-        c_tbl10, c_plt10 = st.columns([1.25, 1.15])
-        with c_tbl10:
-            st.dataframe(sim_10_df, use_container_width=True, hide_index=True)
-
-        with c_plt10:
-            fig_10, ax_10 = plt.subplots(figsize=(6.2, 4.5))
-            ax_10.plot(P0_list, w0_tot_list, color="#aeb6bf", linestyle="--", linewidth=1.5, label="Continuous Model Curve")
-            ax_10.plot(
-                sim_10_df["Achieved Load P0 (kN)"],
-                sim_10_df["Head Settlement w0 (mm)"],
-                "s-",
-                color="#d35400",
-                linewidth=2.2,
-                markersize=7,
-                label="10-Step Simulated Test",
-            )
-            if len(clean_field) > 0:
-                ax_10.plot(
-                    clean_field["Measured Head Load P0 (kN)"],
-                    clean_field["Measured Head Settlement w0 (mm)"],
-                    "o-",
-                    color="#8e44ad",
-                    linewidth=2.0,
-                    markersize=6,
-                    label="Field Load Test (Measured)",
-                )
-            ax_10.invert_yaxis()
-            ax_10.set_xlabel("Pile Head Load P0 (kN)", fontname="Times New Roman")
-            ax_10.set_ylabel("Pile Head Settlement w0 (mm)", fontname="Times New Roman")
-            ax_10.set_title("10-Step Simulated Load Test vs. Field Data", fontname="Times New Roman", fontweight="bold")
-            ax_10.grid(True, linestyle="--", alpha=0.5)
-            ax_10.legend(fontsize=8.5)
-            plt.tight_layout()
-            st.pyplot(fig_10)
-            fig_10_for_excel = fig_10
-
-        st.markdown("#### Depth Profiles Across All 10 Load Steps (Including Pile Toe / Base)")
-        col_10w, col_10s = st.columns(2)
-        cmap_steps = plt.get_cmap("viridis", len(step_profiles))
-
-        with col_10w:
-            fig_10w, ax_10w = plt.subplots(figsize=(6.2, 5.2))
-            for idx_p, prof in enumerate(step_profiles):
-                ax_10w.plot(
-                    prof["w_mm"],
-                    prof["depths"],
-                    marker="o",
-                    markersize=4.5,
-                    linewidth=1.8,
-                    color=cmap_steps(idx_p),
-                    label=f"Step {prof['step']}: P0={prof['P0']:.0f} kN",
-                )
-            ax_10w.invert_yaxis()
-            ax_10w.set_xlabel("Axial Displacement w(z) [mm]", fontweight="bold", fontname="Times New Roman")
-            ax_10w.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
-            ax_10w.set_title("Displacement Along Pile & Toe (All Load Steps)", fontweight="bold", fontname="Times New Roman")
-            ax_10w.grid(True, linestyle="--", alpha=0.5)
-            ax_10w.legend(fontsize=7.5, loc="lower right")
-            plt.tight_layout()
-            st.pyplot(fig_10w)
-            fig_10w_for_excel = fig_10w
-
-        with col_10s:
-            fig_10s, ax_10s = plt.subplots(figsize=(6.2, 5.2))
-            for idx_p, prof in enumerate(step_profiles):
-                ax_10s.plot(
-                    prof["sigma_kPa"],
-                    prof["depths"],
-                    marker="^",
-                    markersize=4.5,
-                    linewidth=1.8,
-                    color=cmap_steps(idx_p),
-                    label=f"Step {prof['step']}: P0={prof['P0']:.0f} kN",
-                )
-            ax_10s.invert_yaxis()
-            ax_10s.set_xlabel("Axial Stress σ(z) = P(z)/A [kPa]", fontweight="bold", fontname="Times New Roman")
-            ax_10s.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
-            ax_10s.set_title("Axial Stress Along Pile & Toe (All Load Steps)", fontweight="bold", fontname="Times New Roman")
-            ax_10s.grid(True, linestyle="--", alpha=0.5)
-            ax_10s.legend(fontsize=7.5, loc="lower right")
-            plt.tight_layout()
-            st.pyplot(fig_10s)
-            fig_10s_for_excel = fig_10s
-
-    st.subheader("3. Combined Depth Profile: Axial Load & Settlement Along the Pile")
-    fig_comb, ax_load = plt.subplots(figsize=(10.5, 5.2))
-
-    for i in range(len(layers_df)):
-        z_top, z_bot = depths[i], depths[i + 1]
-        s_type = str(layers_df.at[i, "Soil Type"]).strip()
-        bg_col = SOIL_COLORS.get(s_type, "#f2f4f4")
-        ax_load.axhspan(z_top, z_bot, facecolor=bg_col, alpha=0.35)
-        ax_load.text(
-            max(float(P_node.item(0)) * 0.02, 5.0),
-            0.5 * (z_top + z_bot),
-            f"{s_type} (τ={t_mob_seg.item(i):.1f} kPa)",
-            va="center",
-            ha="left",
-            fontsize=8,
-            color="#2c3e50",
-            alpha=0.85,
-        )
-
-    line1 = ax_load.plot(P_node, depths, marker="^", markersize=7, linewidth=2.6, color="#8e44ad", label="Axial Load P(z) [kN]")
-    ax_load.set_xlabel("Axial Load Along Pile P(z) [kN]", color="#8e44ad", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_load.tick_params(axis="x", labelcolor="#8e44ad")
-    ax_load.set_ylabel("Depth z [m]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_load.set_ylim(depths[-1], 0.0)
-    ax_load.set_xlim(0.0, max(float(P_node.item(0)) * 1.15, 50.0))
-    ax_load.grid(True, linestyle="--", alpha=0.45)
-
-    ax_disp = ax_load.twiny()
-    line2 = ax_disp.plot(
-        w_total_node * 1000.0, depths, marker="o", markersize=6, linestyle="-.", linewidth=2.4, color="#1f497d", label="Total Settlement w(z) [mm]"
-    )
-    ax_disp.set_xlabel("Settlement Along Pile w(z) [mm]", color="#1f497d", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_disp.tick_params(axis="x", labelcolor="#1f497d")
-    ax_disp.set_xlim(0.0, max(float(w_total_node.item(0)) * 1000.0 * 1.15, 1.0))
-
-    lines = line1 + line2
-    labels = [l.get_label() for l in lines]
-    ax_load.legend(lines, labels, loc="lower right", frameon=True, facecolor="white", framealpha=0.9, fontsize=9.5)
-    ax_load.set_title(
-        f"Load Transfer & Settlement Distribution Along Pile (P0 = {p0_eval:,.1f} kN | w0 = {w0_tot_eval:.2f} mm)",
-        fontsize=11.5,
-        fontweight="bold",
-        fontname="Times New Roman",
-        pad=14,
-    )
-    plt.tight_layout()
-    st.pyplot(fig_comb)
-
-    st.markdown("---")
-    st.subheader("4. Direct Shear Curves (τ - Δx) & Current Layer Operating Points")
-    fig_ds, ax_ds = plt.subplots(figsize=(10.5, 5.2))
-    cmap = plt.get_cmap("tab10")
-
-    max_w_plot = max(
-        float(layers_df.get("Residual Disp w_res (mm)").max()) * 1.4,
-        float(np.max(w_total_node) * 1000.0 * 1.1),
-        12.0,
-    )
-    w_grid_mm = np.linspace(0.0, max_w_plot, 250)
-
-    for i in range(len(layers_df)):
-        s_type = str(layers_df.at[i, "Soil Type"]).strip()
-        z_top, z_bot = depths[i], depths[i + 1]
-        t_p = float(t_peak_seg.item(i))
-        t_r = float(t_res_seg.item(i))
-        w_p = float(layers_df.at[i, "Peak Disp w_peak (mm)"]) / 1000.0
-        w_r = float(layers_df.at[i, "Residual Disp w_res (mm)"]) / 1000.0
-
-        tau_curve = [calc_shear_stress(wm / 1000.0, t_p, t_r, w_p, w_r).__getitem__(0) for wm in w_grid_mm]
-        line_col = cmap(i % 10)
-        lbl = f"L{i+1}: {s_type} ({z_top:.1f}-{z_bot:.1f}m) | τ_mob={t_mob_seg.item(i):.1f} kPa"
-        ax_ds.plot(w_grid_mm, tau_curve, color=line_col, linewidth=2.0, label=lbl)
-
-        w_op_mm = 0.5 * (float(w_total_node.item(i)) + float(w_total_node.item(i + 1))) * 1000.0
-        t_op = float(t_mob_seg.item(i))
-        ax_ds.scatter([w_op_mm], [t_op], color="red", edgecolor="black", s=65, zorder=6)
-
-    ax_ds.scatter([], [], color="red", edgecolor="black", s=65, label="Current Operating Point (Layer Mid-Depth)")
-    ax_ds.set_xlabel("Interface Shear Displacement Δx [mm]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_ds.set_ylabel("Mobilized Shear Stress τ [kPa]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_ds.set_title("Direct Shear Stress-Displacement Curves by Soil Layer", fontsize=11.5, fontweight="bold", fontname="Times New Roman")
-    ax_ds.set_xlim(0.0, max_w_plot)
-    ax_ds.set_ylim(bottom=0.0)
-    ax_ds.grid(True, linestyle="--", alpha=0.45)
-    ax_ds.legend(bbox_to_anchor=(1.02, 1.0), loc="upper left", fontsize=8.5, frameon=True)
-    plt.tight_layout()
-    st.pyplot(fig_ds)
-
-    st.markdown("---")
-    st.subheader("5. Export Full Engineering Report to Excel (Print-Ready)")
-
-    excel_buffer = io.BytesIO()
-    with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
-        workbook = writer.book
-
-        summary_rows = (
-            ("Pile Material", pile_mat),
-            ("Elastic Modulus E (kPa)", f"{E:,.0f}"),
-            ("Pile Diameter D (m)", f"{D:.2f}"),
-            ("Pile Length L (m)", f"{depths[-1]:.2f}"),
-            ("Soil Profile Preset", soil_preset),
-            ("Evaluation Head Load P0 (kN)", f"{p0_eval:,.1f}"),
-            ("Total Head Settlement w0 (mm)", f"{w0_tot_eval:.2f}"),
-            ("Elastic Shortening (mm)", f"{w0_el_eval:.2f}"),
-            ("Friction/Base Settlement (mm)", f"{w0_fr_eval:.2f}"),
-            ("Base Load P_base (kN)", f"{float(P_node.item(-1)):,.1f}"),
-            ("Base Stress q_base (kPa)", f"{q_base:,.1f}"),
-            ("Max Friction Load q_base=0 (kN)", f"{F_fric_at_zero_base:,.1f}"),
-        )
-        summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
-        summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
-
-        export_layers_df = pd.DataFrame({
-        "Layer": range(1, len(layers_df) + 1),
-        "Soil Type": layers_df.get("Soil Type"),
-        "Depth (m)": [f"{depths[i]:.1f} - {depths[i+1]:.1f}" for i in range(len(layers_df))],
-        "Total Disp (mm)": w_total_node[:-1] * 1000.0,
-        "Elastic Shortening (mm)": dw_elastic_seg * 1000.0,
-        "Friction Disp (mm)": w_fric_node[:-1] * 1000.0,
-        "Peak Shear (kPa)": t_peak_seg,
-        "Residual Shear (kPa)": t_res_seg,
-        "Mobilized Shear (kPa)": t_mob_seg,
-        "Layer Friction (kN)": F_fric_seg,
-        "Axial Load at Top (kN)": P_node[:-1],
-        "State": state_seg,
-        })
-        export_layers_df.to_excel(writer, sheet_name="Summary & Results", startrow=17, index=False)
-
-        ws_res = writer.sheets.get("Summary & Results")
-        prof_fmt = workbook.add_format({"bold": True, "font_size": 16, "font_color": "#2e86c1", "font_name": "Times New Roman"})
-        title_fmt = workbook.add_format({"bold": True, "font_size": 13, "font_color": "#1f497d", "font_name": "Times New Roman"})
-
-        ws_res.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_res.write(1, 0, "Pile Geomechanical Analysis Report", title_fmt)
-        ws_res.set_column("A:B", 28)
-        ws_res.set_column("C:L", 16)
-        ws_res.set_landscape()
-        ws_res.fit_to_pages(1, 0)
-
-        layers_df.to_excel(writer, sheet_name="Soil Input Data", startrow=2, index=False)
-        ws_in = writer.sheets.get("Soil Input Data")
-        ws_in.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_in.write(1, 0, "Input Soil Profile & Pressuremeter Parameters", title_fmt)
-        ws_in.set_column("A:G", 22)
-        ws_in.set_landscape()
-        ws_in.fit_to_pages(1, 0)
-
-        curve_df = pd.DataFrame({
-            "Head Load P0 (kN)": P0_list,
-            "Total Settlement w0 (mm)": w0_tot_list,
-            "Elastic Shortening (mm)": w0_el_list,
-            "Friction/Base Settlement (mm)": w0_fr_list,
-            "Base Load P_base (kN)": Pbase_list,
-            "Cumulative Friction (kN)": cum_fric_list,
-        })
-        curve_df.to_excel(writer, sheet_name="Load-Settlement Curve", startrow=2, index=False)
-        ws_curve = writer.sheets.get("Load-Settlement Curve")
-        ws_curve.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_curve.write(1, 0, "Calculated Load-Settlement Curve Points", title_fmt)
-        ws_curve.set_column("A:F", 24)
-
-        if "sim_10_df" in st.session_state:
-            sim_export_df = st.session_state["sim_10_df"]
-            sim_export_df.to_excel(writer, sheet_name="10-Step Simulation", startrow=2, index=False)
-            ws_sim = writer.sheets.get("10-Step Simulation")
-            ws_sim.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-            ws_sim.write(1, 0, "10-Increment Simulated Load Test Results", title_fmt)
-            ws_sim.set_column("A:I", 20)
-            ws_sim.set_landscape()
-            ws_sim.fit_to_pages(1, 0)
-
-        if "sim_10_profiles" in st.session_state:
-            prof_rows = []
-            for prof in st.session_state["sim_10_profiles"]:
-                for z_val, w_val, sig_val, p_val in zip(prof["depths"], prof["w_mm"], prof["sigma_kPa"], prof["P_kN"]):
-                    prof_rows.append({
-                        "Step": prof["step"],
-                        "Head Load P0 (kN)": round(prof["P0"], 1),
-                        "Depth z (m)": round(float(z_val), 2),
-                        "Displacement w(z) (mm)": round(float(w_val), 3),
-                        "Axial Stress σ(z) (kPa)": round(float(sig_val), 1),
-                        "Axial Load P(z) (kN)": round(float(p_val), 1),
-                    })
-            pd.DataFrame(prof_rows).to_excel(writer, sheet_name="10-Step Depth Profiles", startrow=2, index=False)
-            ws_p10 = writer.sheets.get("10-Step Depth Profiles")
-            ws_p10.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-            ws_p10.write(1, 0, "Depth Profiles (Displacement & Stress) Across 10 Load Steps", title_fmt)
-            ws_p10.set_column("A:F", 22)
-
-        ws_charts = workbook.add_worksheet("Engineering Charts")
-        ws_charts.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_charts.write(1, 0, "Pile Analysis Graphical Output", title_fmt)
-        ws_charts.set_landscape()
-        ws_charts.fit_to_pages(1, 4)
-
-        chart_list = [
-            (fig_soil, "A4", 0.65),
-            (fig_ls, "I4", 0.65),
-            (fig_comb, "A30", 0.65),
-            (fig_ds, "A55", 0.65),
-        ]
-        if fig_10_for_excel is not None:
-            chart_list.append((fig_10_for_excel, "I30", 0.65))
-        if fig_10w_for_excel is not None:
-            chart_list.append((fig_10w_for_excel, "A80", 0.65))
-        if fig_10s_for_excel is not None:
-            chart_list.append((fig_10s_for_excel, "I80", 0.65))
-
-        for idx_c, (fig_obj, cell_pos, scale_val) in enumerate(chart_list):
-            img_buf = io.BytesIO()
-            fig_obj.savefig(img_buf, format="png", dpi=180, bbox_inches="tight")
-            img_buf.seek(0)
-            ws_charts.insert_image(
-                cell_pos,
-                f"chart_{idx_c}.png",
-                {
-                    "image_data": img_buf,
-                    "x_scale": scale_val,
-                    "y_scale": scale_val,
-                },
-            )
-
-    st.download_button(
-        label="Download Full Excel Report with Charts (.xlsx)",
-        data=excel_buffer.getvalue(),
-        file_name=f"Pile_Full_Report_D{D}_L{depths[-1]:.0f}m.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
