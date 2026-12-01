@@ -947,7 +947,7 @@ if len(layers_df) > 0:
         summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
         summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
 
-               export_layers_df = pd.DataFrame({
+            export_layers_df = pd.DataFrame({
             "Layer": range(1, len(layers_df) + 1),
             "Soil Type": layers_df["Soil Type"],
             "Thickness (m)": layers_df["Layer Thickness (m)"],
