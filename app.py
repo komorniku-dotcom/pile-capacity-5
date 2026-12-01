@@ -761,11 +761,9 @@ if len(layers_df) > 0:
  
         with c_plt10:
             fig_10, ax_10 = plt.subplots(figsize=(6.2, 4.5))
-            ax_10.plot(P0_list, w0_tot_list, color="#aeb6bf", linestyle="--", linewidth=1.5, label="Continuous Model Curve")
-                ax_10.plot(
-                sim_10_df["Achieved Load P0 (kN)"],
-                sim_10_df["Head Settlement w0 (mm)"],
-                "s-",
+                        ax_10.plot(P0_list, w0_tot_list, color="#aeb6bf", linestyle="--", linewidth=1.5, label="Continuous Model Curve")
+            ax_10.plot(sim_10_df["Achieved Load P0 (kN)"], sim_10_df["Head Settlement w0 (mm)"], "s-", color="#d35400", linewidth=2.2, markersize=7, label="10-Step Simulated Test")
+
                 color="#d35400",
                 linewidth=2.2,
                 markersize=7,
