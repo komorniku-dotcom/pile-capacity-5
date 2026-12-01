@@ -534,3 +534,233 @@ if len(edited_df) > 0:
         st.rerun()
 
 layers_df = st.session_state["sc_layers_df"].copy().reset_index(drop=True)
+with st.expander("Optional: Field Load Test Data for Comparison on Graph"):
+    field_rows = ((0.0, 0.0), (400.0, 1.2), (800.0, 3.1), (1200.0, 6.5), (1600.0, 14.0))
+    field_test_df = st.data_editor(
+        pd.DataFrame.from_records(field_rows, columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)")),
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+    )
+
+if len(layers_df) > 0:
+    F_fric_at_zero_base = find_max_friction_load_zero_base(layers_df, E, D)
+    P0_list, w0_tot_list, w0_el_list, w0_fr_list, Pbase_list, cum_fric_list = [], [], [], [], [], []
+    partial_loads = []
+
+    if F_fric_at_zero_base > 0:
+        partial_loads = np.linspace(0.0, min(F_fric_at_zero_base, P_max_user), 40)
+
+    for p_val in partial_loads:
+        res_p = run_pile_model_partial_load(layers_df, E, D, p_val)
+        P0_list.append(float(res_p["P_node"].item(0)))
+        w0_tot_list.append(float(res_p["w_total"].item(0) * 1000.0))
+        w0_el_list.append(float(res_p["w_elastic"].item(0) * 1000.0))
+        w0_fr_list.append(float(res_p["w_fric"].item(0) * 1000.0))
+        Pbase_list.append(0.0)
+        cum_fric_list.append(float(res_p["cum_fric"].item(-1)))
+
+    if P_max_user > F_fric_at_zero_base:
+        wb_grid = np.linspace(0.0001, 0.15, 250)
+        last_w_mm = w0_tot_list[-1] if len(w0_tot_list) > 0 else 0.0
+        for wb in wb_grid:
+            res_b = run_pile_model_from_base(
+                layers_df, E, D, wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
+            )
+            p_curr = float(res_b["P_node"].item(0))
+            w_curr_mm = float(res_b["w_total"].item(0) * 1000.0)
+            if w_curr_mm > last_w_mm and p_curr >= F_fric_at_zero_base * 0.85:
+                P0_list.append(p_curr)
+                w0_tot_list.append(w_curr_mm)
+                w0_el_list.append(float(res_b["w_elastic"].item(0) * 1000.0))
+                w0_fr_list.append(float(res_b["w_fric"].item(0) * 1000.0))
+                Pbase_list.append(float(res_b["P_node"].item(-1)))
+                cum_fric_list.append(float(res_b["cum_fric"].item(-1)))
+                last_w_mm = w_curr_mm
+
+            if p_curr >= P_max_user:
+                break
+
+    st.markdown("---")
+    st.subheader("2. Interactive Load Evaluation & Simulation Results")
+
+    target_P0 = st.slider(
+        "Select Evaluation Head Load P0 (kN):",
+        min_value=0.0,
+        max_value=float(P_max_user),
+        value=min(round(F_fric_at_zero_base * 0.5, 1), float(P_max_user)),
+        step=10.0,
+    )
+
+    if target_P0 <= F_fric_at_zero_base:
+        eval_res = run_pile_model_partial_load(layers_df, E, D, target_P0)
+    else:
+        low_wb, high_wb = 0.0, 0.5
+        for _ in range(55):
+            mid_wb = 0.5 * (low_wb + high_wb)
+            res_tmp = run_pile_model_from_base(
+                layers_df, E, D, mid_wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
+            )
+            if float(res_tmp["P_node"].item(0)) < target_P0:
+                low_wb = mid_wb
+            else:
+                high_wb = mid_wb
+
+        eval_res = run_pile_model_from_base(
+            layers_df, E, D, 0.5 * (low_wb + high_wb), base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
+        )
+
+    depths = eval_res["depths"]
+    w_total_node = eval_res["w_total"]
+    w_elastic_node = eval_res["w_elastic"]
+    w_fric_node = eval_res["w_fric"]
+    P_node = eval_res["P_node"]
+    t_peak_seg = eval_res["t_peak"]
+    t_res_seg = eval_res["t_res"]
+    t_mob_seg = eval_res["t_mob"]
+    F_fric_seg = eval_res["F_fric"]
+    dw_elastic_seg = eval_res["dw_el"]
+    q_base = eval_res["q_base"]
+    state_seg = eval_res["state"]
+
+    p0_eval = float(P_node.item(0))
+    w0_tot_eval = float(w_total_node.item(0) * 1000.0)
+    w0_el_eval = float(w_elastic_node.item(0) * 1000.0)
+    w0_fr_eval = float(w_fric_node.item(0) * 1000.0)
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Head Load P0", f"{p0_eval:,.1f} kN", f"{p0_eval/10.0:,.1f} ton")
+    m2.metric("Total Head Disp w0", f"{w0_tot_eval:.2f} mm")
+    m3.metric("Base Load P_base", f"{float(P_node.item(-1)):,.1f} kN", f"q_base: {q_base:,.0f} kPa")
+    m4.metric("Friction Load (q_base=0)", f"{F_fric_at_zero_base:,.1f} kN")
+
+    if target_P0 > p0_eval + 5.0:
+        st.error(f"Geotechnical Bearing Failure: Applied head load ({target_P0:,.0f} kN) exceeds ultimate pile capacity ({p0_eval:,.1f} kN).")
+
+    st.info(
+        f"Head Displacement Breakdown: Elastic = {w0_el_eval:.2f} mm | Friction/Soil = {w0_fr_eval:.2f} mm | Total = {w0_tot_eval:.2f} mm"
+    )
+
+    c_vis, c_curve = st.columns([1.0, 1.45])
+    fig_soil = plot_pile_soil_cross_section(layers_df, depths, D, P_node, t_mob_seg, state_seg, q_base)
+    c_vis.pyplot(fig_soil)
+
+    fig_ls, ax_a = plt.subplots(figsize=(6.8, 5.2))
+    ax_a.plot(w0_tot_list, P0_list, label="Model: Total Disp (w_total)", color="#1f497d", linewidth=2.4)
+    ax_a.plot(w0_el_list, P0_list, "--", label="Model: Elastic Shortening (w_elastic)", color="#2e75b6")
+    ax_a.plot(w0_fr_list, P0_list, "-.", label="Model: Friction/Base Disp (w_fric)", color="#e67e22")
+
+    clean_field = field_test_df.dropna()
+    if len(clean_field) > 0:
+        ax_a.plot(
+            clean_field.get("Measured Head Settlement w0 (mm)"),
+            clean_field.get("Measured Head Load P0 (kN)"),
+            "o-",
+            color="#8e44ad",
+            linewidth=1.8,
+            markersize=6,
+            label="Field Load Test (Measured)",
+        )
+
+    ax_a.axhline(F_fric_at_zero_base, color="green", linestyle=":", label=f"Friction Limit q_base=0 ({F_fric_at_zero_base:.0f} kN)")
+    ax_a.scatter([w0_tot_eval], [p0_eval], color="red", s=80, zorder=6, label="Current Evaluation Point")
+    ax_a.set_ylim(0, P_max_user * 1.05)
+    ax_a.set_xlim(0, 50)
+    ax_a.set_xlabel("Pile Head Settlement w0 (mm)", fontname="Times New Roman")
+    ax_a.set_ylabel("Pile Head Load P0 (kN)", fontname="Times New Roman")
+    ax_a.set_title(f"Load-Settlement Curve (0 to {P_max_user:,.0f} kN)", fontname="Times New Roman", fontweight="bold")
+    ax_a.grid(True, linestyle="--", alpha=0.5)
+    ax_a.legend(fontsize=8)
+    plt.tight_layout()
+    c_curve.pyplot(fig_ls)
+
+    st.markdown("---")
+    st.subheader("2B. 10-Increment Simulated Load Test vs. Field Test (Instrumented Pile)")
+
+    col_sim1, _ = st.columns([1.2, 1.8])
+    with col_sim1:
+        sim_max_load = st.number_input(
+            "Enter Maximum Load for 10-Step Simulation (kN):",
+            min_value=50.0,
+            max_value=50000.0,
+            value=float(P_max_user),
+            step=100.0,
+            key="sim_max_load_input",
+        )
+    run_10_steps_btn = st.button("Run 10-Step Load Test Simulation", type="primary")
+    fig_10_for_excel = None
+    fig_10w_for_excel = None
+    fig_10s_for_excel = None
+
+    if run_10_steps_btn or "sim_10_df" in st.session_state:
+        A_pile = np.pi * (D ** 2) / 4.0
+        step_loads = np.linspace(0.0, sim_max_load, 11)
+        sim_records = []
+        step_profiles = []
+
+        for step_idx, p_req in enumerate(step_loads):
+            if p_req <= F_fric_at_zero_base:
+                res_s = run_pile_model_partial_load(layers_df, E, D, p_req)
+            else:
+                low_wb, high_wb = 0.0, 0.5
+                for _ in range(55):
+                    mid_wb = 0.5 * (low_wb + high_wb)
+                    res_tmp = run_pile_model_from_base(
+                        layers_df, E, D, mid_wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
+                    )
+                    if float(res_tmp["P_node"].item(0)) < p_req:
+                        low_wb = mid_wb
+                    else:
+                        high_wb = mid_wb
+                res_s = run_pile_model_from_base(
+                    layers_df, E, D, 0.5 * (low_wb + high_wb), base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
+                )
+
+            d_s = res_s["depths"]
+            wt_s = res_s["w_total"]
+            we_s = res_s["w_elastic"]
+            wf_s = res_s["w_fric"]
+            Pn_s = res_s["P_node"]
+            qb_s = res_s["q_base"]
+
+            p_act = float(Pn_s.item(0))
+            wt_mm = float(wt_s.item(0) * 1000.0)
+            we_mm = float(we_s.item(0) * 1000.0)
+            wf_mm = float(wf_s.item(0) * 1000.0)
+            pb_kn = float(Pn_s.item(-1))
+            st_msg = "OK (Friction)" if p_req <= F_fric_at_zero_base else ("Plunging Failure!" if p_req > p_act + 5.0 else "OK (Shaft + Base)")
+
+            sim_records.append({
+                "Step": step_idx,
+                "Target Load (kN)": round(float(p_req), 1),
+                "Achieved Load P0 (kN)": round(p_act, 1),
+                "Head Settlement w0 (mm)": round(wt_mm, 2),
+                "Elastic Comp. (mm)": round(we_mm, 2),
+                "Soil/Base Disp. (mm)": round(wf_mm, 2),
+                "Base Load P_base (kN)": round(pb_kn, 1),
+                "Base Stress q_base (kPa)": round(float(qb_s), 1),
+                "Status": st_msg,
+            })
+
+            step_profiles.append({
+                "step": step_idx,
+                "P0": p_act,
+                "depths": d_s,
+                "w_mm": wt_s * 1000.0,
+                "sigma_kPa": Pn_s / A_pile,
+                "P_kN": Pn_s,
+            })
+
+        st.session_state["sim_10_df"] = pd.DataFrame(sim_records)
+        st.session_state["sim_10_profiles"] = step_profiles
+
+        sim_10_df = st.session_state["sim_10_df"]
+        c_tbl10, c_plt10 = st.columns([1.25, 1.15])
+        with c_tbl10:
+            st.dataframe(sim_10_df, use_container_width=True, hide_index=True)
+
+        with c_plt10:
+            fig_10, ax_10 = plt.subplots(figsize=(6.2, 4.5))
+            ax_10.plot(P0_list, w0_tot_list, color="#aeb6bf", linestyle="--", linewidth=1.5, label="Continuous Model Curve")
+            ax_10.plot(
+                sim_10_df["Achieved Load P0 (kN)"],
