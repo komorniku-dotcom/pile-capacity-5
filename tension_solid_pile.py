@@ -711,15 +711,21 @@ if len(layers_df) > 0:
         sim_t10_df = st.session_state["sim_t10_df"]
         st.dataframe(sim_t10_df, use_container_width=True, hide_index=True)
 
+        env_pairs = sorted(zip(w0_tot_list, T0_list), key=lambda x: x[0])
+        env_w = [p[0] for p in env_pairs if p[0] <= 85.0]
+        env_t = [p[1] for p in env_pairs if p[0] <= 85.0]
+
         fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.2))
         ax_10.plot(
-            T0_list,
-            w0_tot_list,
+            env_t,
+            env_w,
             color="#7f8c8d",
             linestyle="--",
             linewidth=1.8,
             label="Theoretical Model Envelope (Continuous)",
         )
+
+ 
         ax_10.plot(
             sim_t10_df["Achieved Uplift T0 (kN)"],
             sim_t10_df["Head Uplift w0 (mm)"],
