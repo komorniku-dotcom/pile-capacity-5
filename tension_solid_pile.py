@@ -513,6 +513,7 @@ with st.expander("Optional: Field Uplift Load Test Data for Comparison on Graph"
         use_container_width=True,
         hide_index=True,
     )
+layers_df = st.session_state["st_layers_df"].copy().reset_index(drop=True)
 
 if len(layers_df) > 0:
     T_threshold_zero_toe = find_max_uplift_at_zero_base_disp(layers_df, E, D, gamma_pile, f_tension_opt)
