@@ -13,24 +13,31 @@ plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
 st.markdown(
     """
     <style>
-    h1, h2, h3, .stSubheader, .prof-header {
+    html, body, [class*="css"], .stApp, h1, h2, h3, h4, p, label, button, input, select, textarea, .stSubheader, .prof-header, .sub-title {
         font-family: 'Times New Roman', Times, serif !important;
     }
     .prof-header {
         color: #2e86c1;
-        font-size: 32px;
+        font-size: 26px;
         font-weight: bold;
         text-align: center;
-        margin-bottom: 6px;
-        letter-spacing: 0.5px;
+        line-height: 1.15;
+        margin-bottom: 2px;
+    }
+    .sub-title {
+        color: #1f497d;
+        font-size: 20px;
+        font-weight: bold;
+        text-align: center;
+        line-height: 1.2;
+        margin-bottom: 8px;
     }
     </style>
     <div class="prof-header">Prof. Uri Komornik</div>
+    <div class="sub-title">Pile Geomechanical Model — Solid Tension / Uplift Pile &amp; Load Test</div>
     """,
     unsafe_allow_html=True,
 )
-
-st.title("Pile Geomechanical Model (Tension / Uplift) - Soil Cross Section & Load Test")
 st.markdown("---")
 
 SOIL_COLORS = {
@@ -47,41 +54,37 @@ SOIL_COLORS = {
 
 def calc_shear_stress(w, t_peak, t_res, w_p, w_r):
     if w <= 1e-9 or t_peak <= 0:
-        return 0.0, "No Displacement"
+        return {"tau": 0.0, "state": "No Displacement"}
     if w <= w_p:
-        return (t_peak / w_p) * w, "Elastic"
+        return {"tau": (t_peak / w_p) * w, "state": "Elastic"}
     if w <= w_r:
         slope = (t_peak - t_res) / max((w_r - w_p), 1e-6)
-        return t_peak - slope * (w - w_p), "Softening"
-    return t_res, "Residual"
+        return {"tau": t_peak - slope * (w - w_p), "state": "Softening"}
+    return {"tau": t_res, "state": "Residual"}
 
 
 def run_tension_model_partial_load(layers_df, E, D, gamma_pile, f_tension_opt, target_T0):
-    """
-    Solves partial uplift load (T_base = 0 and w_base = 0) from head downwards.
-    Includes pure physical self-weight dW = gamma_pile * A * dz resisting uplift.
-    """
     A = np.pi * (D ** 2) / 4.0
     U = np.pi * D
     depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
     n_s = len(layers_df)
 
     if target_T0 <= 1e-6:
-        return (
-            depths,
-            np.zeros(n_s + 1),
-            np.zeros(n_s + 1),
-            np.zeros(n_s + 1),
-            np.zeros(n_s + 1),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            ["No Displacement"] * n_s,
-        )
+        return {
+            "depths": depths,
+            "w_total": np.zeros(n_s + 1),
+            "w_elastic": np.zeros(n_s + 1),
+            "w_fric": np.zeros(n_s + 1),
+            "T_node": np.zeros(n_s + 1),
+            "t_peak": np.zeros(n_s),
+            "t_res": np.zeros(n_s),
+            "t_mob": np.zeros(n_s),
+            "F_fric": np.zeros(n_s),
+            "cum_fric": np.zeros(n_s),
+            "dw_el": np.zeros(n_s),
+            "W_seg": np.zeros(n_s),
+            "state": ["No Displacement"] * n_s,
+        }
 
     low_w, high_w = 0.0, 0.25
     for _ in range(65):
@@ -99,7 +102,7 @@ def run_tension_model_partial_load(layers_df, E, D, gamma_pile, f_tension_opt, t
             dW = gamma_pile * A * dz_s
             w_bot_est = max(w_curr - (T_curr * dz_s) / (E * A), 0.0)
             w_mid = 0.5 * (w_curr + w_bot_est)
-            tm, _ = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
+            tm = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)["tau"]
             ff = U * dz_s * tm
             T_next = max(T_curr - ff - dW, 0.0)
             T_avg = 0.5 * (T_curr + T_next)
@@ -121,8 +124,8 @@ def run_tension_model_partial_load(layers_df, E, D, gamma_pile, f_tension_opt, t
     dw_elastic_seg = np.zeros(n_s)
     state_seg = [""] * n_s
 
-    w_total_node[0] = 0.5 * (low_w + high_w)
-    T_node[0] = target_T0
+    w_total_node.put(0, 0.5 * (low_w + high_w))
+    T_node.put(0, target_T0)
 
     for idx in range(n_s):
         dz_s = max(depths[idx + 1] - depths[idx], 0.01)
@@ -133,60 +136,61 @@ def run_tension_model_partial_load(layers_df, E, D, gamma_pile, f_tension_opt, t
         w_r = layers_df.at[idx, "Residual Disp w_res (mm)"] / 1000.0
         dW = gamma_pile * A * dz_s
 
-        if T_node[idx] <= 1e-6:
+        if T_node.item(idx) <= 1e-6:
             tm, st_txt = 0.0, "No Displacement"
             ff = 0.0
-            T_node[idx + 1] = 0.0
+            T_node.put(idx + 1, 0.0)
             dw_el = 0.0
-            w_total_node[idx + 1] = 0.0
+            w_total_node.put(idx + 1, 0.0)
         else:
-            w_bot_est = max(w_total_node[idx] - (T_node[idx] * dz_s) / (E * A), 0.0)
-            w_mid = 0.5 * (w_total_node[idx] + w_bot_est)
-            tm, st_txt = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
+            w_bot_est = max(w_total_node.item(idx) - (T_node.item(idx) * dz_s) / (E * A), 0.0)
+            w_mid = 0.5 * (w_total_node.item(idx) + w_bot_est)
+            sh_res = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
+            tm = sh_res["tau"]
+            st_txt = sh_res["state"]
             ff_max = U * dz_s * tm
-            rem_after_w = max(T_node[idx] - dW, 0.0)
+            rem_after_w = max(T_node.item(idx) - dW, 0.0)
             ff = min(rem_after_w, ff_max)
             if ff < ff_max and rem_after_w > 0:
                 tm = ff / (U * dz_s)
             elif rem_after_w == 0:
                 tm = 0.0
                 st_txt = "Self-Weight Only"
-            T_node[idx + 1] = max(T_node[idx] - ff - dW, 0.0)
-            T_avg = 0.5 * (T_node[idx] + T_node[idx + 1])
+            T_node.put(idx + 1, max(T_node.item(idx) - ff - dW, 0.0))
+            T_avg = 0.5 * (T_node.item(idx) + T_node.item(idx + 1))
             dw_el = (T_avg * dz_s) / (E * A)
-            w_total_node[idx + 1] = max(w_total_node[idx] - dw_el, 0.0)
+            w_total_node.put(idx + 1, max(w_total_node.item(idx) - dw_el, 0.0))
 
-        t_peak_seg[idx] = t_p
-        t_res_seg[idx] = t_r
-        t_mob_seg[idx] = tm
-        F_fric_seg[idx] = ff
-        W_seg[idx] = dW
-        dw_elastic_seg[idx] = dw_el
+        t_peak_seg.put(idx, t_p)
+        t_res_seg.put(idx, t_r)
+        t_mob_seg.put(idx, tm)
+        F_fric_seg.put(idx, ff)
+        W_seg.put(idx, dW)
+        dw_elastic_seg.put(idx, dw_el)
         state_seg[idx] = st_txt
 
     w_elastic_node = np.append(np.cumsum(dw_elastic_seg[::-1])[::-1], 0.0)
     w_fric_node = np.maximum(w_total_node - w_elastic_node, 0.0)
     cum_fric_seg = np.cumsum(F_fric_seg)
 
-    return (
-        depths,
-        w_total_node,
-        w_elastic_node,
-        w_fric_node,
-        T_node,
-        t_peak_seg,
-        t_res_seg,
-        t_mob_seg,
-        F_fric_seg,
-        cum_fric_seg,
-        dw_elastic_seg,
-        W_seg,
-        state_seg,
-    )
+    return {
+        "depths": depths,
+        "w_total": w_total_node,
+        "w_elastic": w_elastic_node,
+        "w_fric": w_fric_node,
+        "T_node": T_node,
+        "t_peak": t_peak_seg,
+        "t_res": t_res_seg,
+        "t_mob": t_mob_seg,
+        "F_fric": F_fric_seg,
+        "cum_fric": cum_fric_seg,
+        "dw_el": dw_elastic_seg,
+        "W_seg": W_seg,
+        "state": state_seg,
+    }
 
 
 def find_max_uplift_at_zero_base_disp(layers_df, E, D, gamma_pile, f_tension_opt):
-    """Finds the threshold head uplift load T0 right before the pile toe begins moving upward (w_base = 0+)."""
     A = np.pi * (D ** 2) / 4.0
     U = np.pi * D
     depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
@@ -206,8 +210,7 @@ def find_max_uplift_at_zero_base_disp(layers_df, E, D, gamma_pile, f_tension_opt
     for _ in range(60):
         mid_T = 0.5 * (low_T + high_T)
         res = run_tension_model_partial_load(layers_df, E, D, gamma_pile, f_tension_opt, mid_T)
-        T_node_res = res[4]
-        if float(T_node_res[-1]) <= 1e-3:
+        if float(res["T_node"].item(-1)) <= 1e-3:
             low_T = mid_T
         else:
             high_T = mid_T
@@ -216,10 +219,6 @@ def find_max_uplift_at_zero_base_disp(layers_df, E, D, gamma_pile, f_tension_opt
 
 
 def run_tension_model_from_base(layers_df, E, D, gamma_pile, f_tension_opt, w_base_up_m):
-    """
-    Solves full-pile uplift from bottom up for a prescribed upward toe displacement w_base_up_m > 0.
-    Boundary condition at z = L: T_base = 0 (no base resistance in tension).
-    """
     A = np.pi * (D ** 2) / 4.0
     U = np.pi * D
     num_layers = len(layers_df)
@@ -237,9 +236,9 @@ def run_tension_model_from_base(layers_df, E, D, gamma_pile, f_tension_opt, w_ba
     dw_elastic_seg = np.zeros(num_layers)
     state_seg = [""] * num_layers
 
-    w_total_node[num_layers] = w_base_up_m
-    w_elastic_node[num_layers] = 0.0
-    T_node[num_layers] = 0.0
+    w_total_node.put(num_layers, w_base_up_m)
+    w_elastic_node.put(num_layers, 0.0)
+    T_node.put(num_layers, 0.0)
 
     for i in range(num_layers - 1, -1, -1):
         dz = max(depths[i + 1] - depths[i], 0.01)
@@ -253,47 +252,38 @@ def run_tension_model_from_base(layers_df, E, D, gamma_pile, f_tension_opt, w_ba
         t_r = sig_h * np.tan(np.radians(d_res)) * f_tension_opt
         dW = gamma_pile * A * dz
 
-        w_top_est = w_total_node[i + 1] + (T_node[i + 1] * dz) / (E * A)
-        w_mid = 0.5 * (w_total_node[i + 1] + w_top_est)
+        w_top_est = w_total_node.item(i + 1) + (T_node.item(i + 1) * dz) / (E * A)
+        w_mid = 0.5 * (w_total_node.item(i + 1) + w_top_est)
 
-        t_mob, state = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
+        sh_res = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
+        t_mob = sh_res["tau"]
+        state = sh_res["state"]
         F_fric = U * dz * t_mob
 
-        T_node[i] = T_node[i + 1] + F_fric + dW
-        T_mean = 0.5 * (T_node[i] + T_node[i + 1])
+        T_node.put(i, T_node.item(i + 1) + F_fric + dW)
+        T_mean = 0.5 * (T_node.item(i) + T_node.item(i + 1))
 
         dw_el = (T_mean * dz) / (E * A)
-        dw_elastic_seg[i] = dw_el
-        w_elastic_node[i] = w_elastic_node[i + 1] + dw_el
-        w_total_node[i] = w_total_node[i + 1] + dw_el
+        dw_elastic_seg.put(i, dw_el)
+        w_elastic_node.put(i, w_elastic_node.item(i + 1) + dw_el)
+        w_total_node.put(i, w_total_node.item(i + 1) + dw_el)
 
-        t_peak_seg[i] = t_p
-        t_res_seg[i] = t_r
-        t_mob_seg[i] = t_mob
-        F_fric_seg[i] = F_fric
-        W_seg[i] = dW
+        t_peak_seg.put(i, t_p)
+        t_res_seg.put(i, t_r)
+        t_mob_seg.put(i, t_mob)
+        F_fric_seg.put(i, F_fric)
+        W_seg.put(i, dW)
         state_seg[i] = state
 
     w_fric_node = np.maximum(w_total_node - w_elastic_node, 0.0)
     cum_fric_seg = np.cumsum(F_fric_seg)
 
-    return (
-        depths,
-        w_total_node,
-        w_elastic_node,
-        w_fric_node,
-        T_node,
-        t_peak_seg,
-        t_res_seg,
-        t_mob_seg,
-        F_fric_seg,
-        cum_fric_seg,
-        dw_elastic_seg,
-        W_seg,
-        state_seg,
-    )
-
-
+    return {
+        "depths": depths,
+        "w_total": w_total_node,
+        "w_elastic": w_elastic_node,
+        "w_fric": w_fric_node,
+        "T_node": T_node,
 def plot_tension_pile_cross_section(layers_df, depths, D, T_node, t_mob_seg, state_seg, total_weight_kn):
     fig, ax = plt.subplots(figsize=(5.6, 6.2))
     max_depth = depths[-1]
@@ -314,9 +304,10 @@ def plot_tension_pile_cross_section(layers_df, depths, D, T_node, t_mob_seg, sta
         rect_soil = patches.Rectangle((-3.0, z_top), 6.0, dz, facecolor=color, edgecolor="white", linewidth=1.2, alpha=0.9)
         ax.add_patch(rect_soil)
 
-        z_mid = 0.5 * (z_top + z_bot)
-        ax.text(-2.85, z_mid, f"{s_type}\nσ'h = {sig_h:.0f} kPa", va="center", ha="left", fontsize=8.5, fontweight="bold", color="#2c3e50")
-        ax.text(2.85, z_mid, f"τ = {t_mob_seg.item(i):.1f} kPa\n[{state_seg[i]}]", va="center", ha="right", fontsize=8, color="#1a5276")
+        if dz >= 0.35:
+            z_mid = 0.5 * (z_top + z_bot)
+            ax.text(-2.85, z_mid, f"{s_type}\nσ'h = {sig_h:.0f} kPa", va="center", ha="left", fontsize=8.5, fontweight="bold", color="#2c3e50", fontname="Times New Roman")
+            ax.text(2.85, z_mid, f"τ = {t_mob_seg.item(i):.1f} kPa\n[{state_seg[i]}]", va="center", ha="right", fontsize=8, color="#1a5276", fontname="Times New Roman")
 
     pile_half_w = 0.45
     rect_pile = patches.Rectangle((-pile_half_w, 0.0), pile_half_w * 2, max_depth, facecolor="#7f8c8d", edgecolor="#2c3e50", linewidth=2, zorder=4)
@@ -332,6 +323,7 @@ def plot_tension_pile_cross_section(layers_df, depths, D, T_node, t_mob_seg, sta
         fontsize=9.5,
         fontweight="bold",
         color="#c0392b",
+        fontname="Times New Roman",
         arrowprops=dict(facecolor="#c0392b", edgecolor="#c0392b", width=2.5, headwidth=8),
     )
 
@@ -344,6 +336,7 @@ def plot_tension_pile_cross_section(layers_df, depths, D, T_node, t_mob_seg, sta
         fontsize=8.5,
         fontweight="bold",
         color="#117864",
+        fontname="Times New Roman",
         arrowprops=dict(facecolor="#117864", edgecolor="#117864", width=2, headwidth=7),
     )
 
@@ -351,167 +344,25 @@ def plot_tension_pile_cross_section(layers_df, depths, D, T_node, t_mob_seg, sta
     ax.set_ylim(max_depth + max_depth * 0.18, -max_depth * 0.18)
     ax.set_xticks([])
     ax.set_ylabel("Depth (m)", fontname="Times New Roman")
-    ax.set_title(f"Tension Pile Cross-Section (D = {D}m, L = {max_depth:.1f}m)", fontsize=11, fontweight="bold", fontname="Times New Roman")
+    ax.set_title(f"Tension Pile Cross-Section (D = {D}m, L = {max_depth:.2f}m)", fontsize=11, fontweight="bold", fontname="Times New Roman")
 
     plt.tight_layout()
     return fig
 
-def run_tension_model_partial_load(layers_df, E, D, gamma_pile, f_tension_opt, target_T0):
-    A = np.pi * (D ** 2) / 4.0
-    U = np.pi * D
-    depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
-    n_s = len(layers_df)
 
-    if target_T0 <= 1e-6:
-        return (
-            depths,
-            np.zeros(n_s + 1),
-            np.zeros(n_s + 1),
-            np.zeros(n_s + 1),
-            np.zeros(n_s + 1),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            ["No Displacement"] * n_s,
-        )
-
-    low_w, high_w = 0.0, 0.25
-    for _ in range(65):
-        mid_w = 0.5 * (low_w + high_w)
-        w_curr = mid_w
-        T_curr = target_T0
-        for idx in range(n_s):
-            dz_s = max(depths[idx + 1] - depths[idx], 0.01)
-            sig_h = layers_df.at[idx, "Initial Pressuremeter σ'h (kPa)"]
-            t_p = sig_h * np.tan(np.radians(layers_df.at[idx, "Peak Friction δ_peak (°)"])) * f_tension_opt
-            t_r = sig_h * np.tan(np.radians(layers_df.at[idx, "Residual Friction δ_res (°)"])) * f_tension_opt
-            w_p = layers_df.at[idx, "Peak Disp w_peak (mm)"] / 1000.0
-            w_r = layers_df.at[idx, "Residual Disp w_res (mm)"] / 1000.0
-
-            dW = gamma_pile * A * dz_s
-            w_bot_est = max(w_curr - (T_curr * dz_s) / (E * A), 0.0)
-            w_mid = 0.5 * (w_curr + w_bot_est)
-            tm, _ = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
-            ff = U * dz_s * tm
-            T_next = max(T_curr - ff - dW, 0.0)
-            T_avg = 0.5 * (T_curr + T_next)
-            w_curr = max(w_curr - (T_avg * dz_s) / (E * A), 0.0)
-            T_curr = T_next
-
-        if T_curr > 1e-4:
-            low_w = mid_w
-        else:
-            high_w = mid_w
-
-    w_total_node = np.zeros(n_s + 1)
-    T_node = np.zeros(n_s + 1)
-    t_peak_seg = np.zeros(n_s)
-    t_res_seg = np.zeros(n_s)
-    t_mob_seg = np.zeros(n_s)
-    F_fric_seg = np.zeros(n_s)
-    W_seg = np.zeros(n_s)
-    dw_elastic_seg = np.zeros(n_s)
-    state_seg = [""] * n_s
-
-    w_total_node[0] = 0.5 * (low_w + high_w)
-    T_node[0] = target_T0
-
-    for idx in range(n_s):
-        dz_s = max(depths[idx + 1] - depths[idx], 0.01)
-        sig_h = layers_df.at[idx, "Initial Pressuremeter σ'h (kPa)"]
-        t_p = sig_h * np.tan(np.radians(layers_df.at[idx, "Peak Friction δ_peak (°)"])) * f_tension_opt
-        t_r = sig_h * np.tan(np.radians(layers_df.at[idx, "Residual Friction δ_res (°)"])) * f_tension_opt
-        w_p = layers_df.at[idx, "Peak Disp w_peak (mm)"] / 1000.0
-        w_r = layers_df.at[idx, "Residual Disp w_res (mm)"] / 1000.0
-        dW = gamma_pile * A * dz_s
-
-        if T_node[idx] <= 1e-6:
-            tm, st_txt = 0.0, "No Displacement"
-            ff = 0.0
-            T_node[idx + 1] = 0.0
-            dw_el = 0.0
-            w_total_node[idx + 1] = 0.0
-        else:
-            w_bot_est = max(w_total_node[idx] - (T_node[idx] * dz_s) / (E * A), 0.0)
-            w_mid = 0.5 * (w_total_node[idx] + w_bot_est)
-            tm, st_txt = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
-            ff_max = U * dz_s * tm
-            rem_after_w = max(T_node[idx] - dW, 0.0)
-            ff = min(rem_after_w, ff_max)
-            if ff < ff_max and rem_after_w > 0:
-                tm = ff / (U * dz_s)
-            elif rem_after_w == 0:
-                tm = 0.0
-                st_txt = "Self-Weight Only"
-            T_node[idx + 1] = max(T_node[idx] - ff - dW, 0.0)
-            T_avg = 0.5 * (T_node[idx] + T_node[idx + 1])
-            dw_el = (T_avg * dz_s) / (E * A)
-            w_total_node[idx + 1] = max(w_total_node[idx] - dw_el, 0.0)
-
-        t_peak_seg[idx] = t_p
-        t_res_seg[idx] = t_r
-        t_mob_seg[idx] = tm
-        F_fric_seg[idx] = ff
-        W_seg[idx] = dW
-        dw_elastic_seg[idx] = dw_el
-        state_seg[idx] = st_txt
-
-    w_elastic_node = np.append(np.cumsum(dw_elastic_seg[::-1])[::-1], 0.0)
-    w_fric_node = np.maximum(w_total_node - w_elastic_node, 0.0)
-    cum_fric_seg = np.cumsum(F_fric_seg)
-
-    return (
-        depths,
-        w_total_node,
-        w_elastic_node,
-        w_fric_node,
-        T_node,
-        t_peak_seg,
-        t_res_seg,
-        t_mob_seg,
-        F_fric_seg,
-        cum_fric_seg,
-        dw_elastic_seg,
-        W_seg,
-        state_seg,
-    )
-
-
-def find_max_uplift_at_zero_base_disp(layers_df, E, D, gamma_pile, f_tension_opt):
-    A = np.pi * (D ** 2) / 4.0
-    U = np.pi * D
-    depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
-    n_s = len(layers_df)
-
-    max_possible_T = 0.0
-    for idx in range(n_s):
-        dz_s = max(depths[idx + 1] - depths[idx], 0.01)
-        sig_h = layers_df.at[idx, "Initial Pressuremeter σ'h (kPa)"]
-        t_p = sig_h * np.tan(np.radians(layers_df.at[idx, "Peak Friction δ_peak (°)"])) * f_tension_opt
-        max_possible_T += U * dz_s * t_p + gamma_pile * A * dz_s
-
-    if max_possible_T <= 0:
-        return 0.0
-
-    low_T, high_T = 0.0, max_possible_T * 1.2
-    for _ in range(60):
-        mid_T = 0.5 * (low_T + high_T)
-        res = run_tension_model_partial_load(layers_df, E, D, gamma_pile, f_tension_opt, mid_T)
-        T_node_res = res[4]
-        if float(T_node_res[-1]) <= 1e-3:
-            low_T = mid_T
-        else:
-            high_T = mid_T
-
-    return low_T
+def sync_depths_and_thickness(df):
+    df = df.copy().reset_index(drop=True)
+    if len(df) == 0:
+        return df
+    th = pd.to_numeric(df["Layer Thickness (m)"], errors="coerce").fillna(1.0).clip(lower=0.05)
+    df["Layer Thickness (m)"] = th.round(3)
+    df["Bottom Depth (m)"] = th.cumsum().round(3)
+    return df
 
 
 def build_preset_df(preset_name, f_peak, f_res):
     cols = (
+        "Layer Thickness (m)",
         "Bottom Depth (m)",
         "Soil Type",
         "Initial Pressuremeter σ'h (kPa)",
@@ -522,16 +373,16 @@ def build_preset_df(preset_name, f_peak, f_res):
     )
     if preset_name == "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)":
         rows = (
-            (1.0, "Fill", 40.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
-            (2.0, "Fill", 45.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
-            (3.0, "Silt", 55.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
-            (4.0, "Silt", 65.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
-            (5.0, "Marl", 85.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
-            (6.0, "Marl", 95.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
-            (7.0, "Clay", 105.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 10.0),
-            (8.0, "Dense Sand", 130.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
-            (9.0, "Dense Sand", 145.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
-            (10.0, "Dense Sand", 160.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
+            (1.0, 1.0, "Fill", 40.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
+            (1.0, 2.0, "Fill", 45.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
+            (1.0, 3.0, "Silt", 55.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
+            (1.0, 4.0, "Silt", 65.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
+            (1.0, 5.0, "Marl", 85.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
+            (1.0, 6.0, "Marl", 95.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
+            (1.0, 7.0, "Clay", 105.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 10.0),
+            (1.0, 8.0, "Dense Sand", 130.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
+            (1.0, 9.0, "Dense Sand", 145.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
+            (1.0, 10.0, "Dense Sand", 160.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
         )
         return pd.DataFrame.from_records(rows, columns=cols)
 
@@ -544,7 +395,7 @@ def build_preset_df(preset_name, f_peak, f_res):
     }
     s0, ds, dp, wp, dr, wr = params.get(preset_name)
     rows = tuple(
-        (float(i + 1), preset_name, s0 + i * ds, round(dp * f_peak, 1), wp, round(dr * f_res, 1), wr)
+        (1.0, float(i + 1), preset_name, s0 + i * ds, round(dp * f_peak, 1), wp, round(dr * f_res, 1), wr)
         for i in range(10)
     )
     return pd.DataFrame.from_records(rows, columns=cols)
@@ -563,15 +414,19 @@ default_E, default_gamma, f_peak, f_res = mat_props.get(pile_mat)
 E = st.sidebar.number_input("Elastic Modulus E (kPa)", value=default_E, step=1000000)
 gamma_pile = st.sidebar.number_input("Unit Weight γ_pile (kN/m³)", min_value=0.0, max_value=120.0, value=float(default_gamma), step=0.5)
 D = st.sidebar.number_input("Pile Diameter D (m)", min_value=0.2, max_value=3.0, value=0.6, step=0.05)
-L_pile = st.sidebar.number_input("Pile Length L (m)", min_value=1.0, max_value=100.0, value=10.0, step=0.5)
 
 soil_preset = st.sidebar.selectbox(
     "Soil Profile Preset",
     ("Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)", "Dense Sand", "Loose Sand", "Clay", "Marl", "Silt"),
 )
 
-default_layers = build_preset_df(soil_preset, f_peak, f_res)
-default_layers["Bottom Depth (m)"] = (default_layers["Bottom Depth (m)"] * (L_pile / 10.0)).round(2)
+preset_key = f"{pile_mat}_{soil_preset}"
+if "st_layers_df" not in st.session_state or st.session_state.get("st_preset_key") != preset_key:
+    st.session_state["st_layers_df"] = build_preset_df(soil_preset, f_peak, f_res)
+    st.session_state["st_preset_key"] = preset_key
+
+total_L_display = float(st.session_state["st_layers_df"]["Bottom Depth (m)"].iloc[-1]) if len(st.session_state["st_layers_df"]) > 0 else 0.0
+st.sidebar.metric("Total Pile Length L (from layers)", f"{total_L_display:.2f} m", f"{len(st.session_state['st_layers_df'])} Layers")
 
 st.sidebar.markdown("---")
 st.sidebar.header("2. Uplift Load Range & Physics Options")
@@ -580,17 +435,64 @@ T_max_user = st.sidebar.number_input("Max Uplift Load T_max (kN):", min_value=10
 use_tension_factor = st.sidebar.checkbox("Optional: Apply Tension Friction Factor (Default = Pure Physics 1.0)", value=False)
 f_tension_opt = st.sidebar.slider("Tension Friction Multiplier α_t:", 0.5, 1.0, 0.8, 0.05) if use_tension_factor else 1.0
 
-st.subheader("1. Soil Layers Input Table (Editable)")
+st.subheader("1. Soil Profile & Layer Thickness Table (Editable)")
+
+btn_c1, btn_c2, btn_c3, _ = st.columns([1.1, 1.2, 1.1, 2.6])
+with btn_c1:
+    if st.button("+ Add Soil Layer", use_container_width=True):
+        cur_df = st.session_state["st_layers_df"].copy()
+        if len(cur_df) > 0:
+            last_row = cur_df.iloc[-1].to_dict()
+            last_row["Layer Thickness (m)"] = 1.0
+            last_row["Bottom Depth (m)"] = round(float(last_row["Bottom Depth (m)"]) + 1.0, 3)
+        else:
+            last_row = {
+                "Layer Thickness (m)": 1.0,
+                "Bottom Depth (m)": 1.0,
+                "Soil Type": "Dense Sand",
+                "Initial Pressuremeter σ'h (kPa)": 100.0,
+                "Peak Friction δ_peak (°)": round(35.8 * f_peak, 1),
+                "Peak Disp w_peak (mm)": 2.0,
+                "Residual Friction δ_res (°)": round(30.1 * f_res, 1),
+                "Residual Disp w_res (mm)": 6.0,
+            }
+        st.session_state["st_layers_df"] = pd.concat([cur_df, pd.DataFrame([last_row])], ignore_index=True)
+        st.rerun()
+
+with btn_c2:
+    if st.button("- Remove Last Layer", use_container_width=True):
+        cur_df = st.session_state["st_layers_df"].copy()
+        if len(cur_df) > 1:
+            st.session_state["st_layers_df"] = cur_df.iloc[:-1].reset_index(drop=True)
+            st.rerun()
+
+with btn_c3:
+    if st.button("Reset Preset Profile", use_container_width=True):
+        st.session_state["st_layers_df"] = build_preset_df(soil_preset, f_peak, f_res)
+        st.rerun()
+
+st.caption("Edit Layer Thickness (m) to automatically update Bottom Depth (m) and total pile length L, or add/remove rows directly.")
+
 edited_df = st.data_editor(
-    default_layers,
+    st.session_state["st_layers_df"],
     num_rows="dynamic",
     use_container_width=True,
     hide_index=True,
+    key="st_soil_editor",
     column_config={
-        "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True)
+        "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
+        "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
+        "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
     },
 )
 
+if len(edited_df) > 0:
+    cleaned_edit = edited_df.copy()
+    cleaned_edit["Layer Thickness (m)"] = pd.to_numeric(cleaned_edit["Layer Thickness (m)"], errors="coerce").fillna(1.0)
+    cleaned_edit["Soil Type"] = cleaned_edit["Soil Type"].fillna("Dense Sand")
+    cleaned_edit["Initial Pressuremeter σ'h (kPa)"] = pd.to_numeric(cleaned_edit["Initial Pressuremeter σ'h (kPa)"], errors="coerce").fillna(100.0)
+    cleaned_edit["Peak Friction δ_peak (°)"] = pd.to_numeric(cleaned_edit["Peak Friction δ_peak (°)"], errors="coerce").fillna(30.0)
+    cleaned_edit["Peak Disp w_peak (mm)"] = pd.to_numeric(cleaned_edit["Peak Disp w_peak (mm)"], errors="coerce").fillna(3.0)
 with st.expander("Optional: Field Uplift Load Test Data for Comparison on Graph"):
     field_rows = ((0.0, 0.0), (300.0, 1.0), (600.0, 2.8), (900.0, 6.2), (1100.0, 14.5))
     field_test_df = st.data_editor(
@@ -600,40 +502,31 @@ with st.expander("Optional: Field Uplift Load Test Data for Comparison on Graph"
         hide_index=True,
     )
 
-layers_df = (
-    edited_df.dropna(subset=["Bottom Depth (m)", "Initial Pressuremeter σ'h (kPa)"])
-    .sort_values(by="Bottom Depth (m)")
-    .reset_index(drop=True)
-)
 if len(layers_df) > 0:
     T_threshold_zero_toe = find_max_uplift_at_zero_base_disp(layers_df, E, D, gamma_pile, f_tension_opt)
     T0_list, w0_tot_list, w0_el_list, w0_fr_list, cum_fric_list = [], [], [], [], []
     partial_loads = np.linspace(0.0, min(T_threshold_zero_toe, T_max_user), 40) if T_threshold_zero_toe > 0 else []
 
     for t_val in partial_loads:
-        _, wt, we, wf, Tn, _, _, _, _, cf, _, _, _ = run_tension_model_partial_load(
-            layers_df, E, D, gamma_pile, f_tension_opt, t_val
-        )
-        T0_list.append(float(Tn.item(0)))
-        w0_tot_list.append(float(wt.item(0) * 1000.0))
-        w0_el_list.append(float(we.item(0) * 1000.0))
-        w0_fr_list.append(float(wf.item(0) * 1000.0))
-        cum_fric_list.append(float(cf.item(-1)))
+        res_p = run_tension_model_partial_load(layers_df, E, D, gamma_pile, f_tension_opt, t_val)
+        T0_list.append(float(res_p["T_node"].item(0)))
+        w0_tot_list.append(float(res_p["w_total"].item(0) * 1000.0))
+        w0_el_list.append(float(res_p["w_elastic"].item(0) * 1000.0))
+        w0_fr_list.append(float(res_p["w_fric"].item(0) * 1000.0))
+        cum_fric_list.append(float(res_p["cum_fric"].item(-1)))
 
     wb_grid = np.linspace(0.0001, 0.08, 220)
     peak_uplift_capacity = max(T0_list) if len(T0_list) > 0 else 0.0
     for wb in wb_grid:
-        _, wt, we, wf, Tn, _, _, _, _, cf, _, _, _ = run_tension_model_from_base(
-            layers_df, E, D, gamma_pile, f_tension_opt, wb
-        )
-        t_curr = float(Tn.item(0))
-        w_curr_mm = float(wt.item(0) * 1000.0)
+        res_b = run_tension_model_from_base(layers_df, E, D, gamma_pile, f_tension_opt, wb)
+        t_curr = float(res_b["T_node"].item(0))
+        w_curr_mm = float(res_b["w_total"].item(0) * 1000.0)
         peak_uplift_capacity = max(peak_uplift_capacity, t_curr)
         T0_list.append(t_curr)
         w0_tot_list.append(w_curr_mm)
-        w0_el_list.append(float(we.item(0) * 1000.0))
-        w0_fr_list.append(float(wf.item(0) * 1000.0))
-        cum_fric_list.append(float(cf.item(-1)))
+        w0_el_list.append(float(res_b["w_elastic"].item(0) * 1000.0))
+        w0_fr_list.append(float(res_b["w_fric"].item(0) * 1000.0))
+        cum_fric_list.append(float(res_b["cum_fric"].item(-1)))
         if t_curr >= T_max_user and wb > 0.01:
             break
 
@@ -649,46 +542,31 @@ if len(layers_df) > 0:
     )
 
     if target_T0 <= T_threshold_zero_toe:
-        (
-            depths,
-            w_total_node,
-            w_elastic_node,
-            w_fric_node,
-            T_node,
-            t_peak_seg,
-            t_res_seg,
-            t_mob_seg,
-            F_fric_seg,
-            cum_fric_seg,
-            dw_elastic_seg,
-            W_seg,
-            state_seg,
-        ) = run_tension_model_partial_load(layers_df, E, D, gamma_pile, f_tension_opt, target_T0)
+        eval_res = run_tension_model_partial_load(layers_df, E, D, gamma_pile, f_tension_opt, target_T0)
     else:
         low_wb, high_wb = 0.0, 0.05
         for _ in range(55):
             mid_wb = 0.5 * (low_wb + high_wb)
             res_tmp = run_tension_model_from_base(layers_df, E, D, gamma_pile, f_tension_opt, mid_wb)
-            if float(res_tmp[4].item(0)) < target_T0:
+            if float(res_tmp["T_node"].item(0)) < target_T0:
                 low_wb = mid_wb
             else:
                 high_wb = mid_wb
 
-        (
-            depths,
-            w_total_node,
-            w_elastic_node,
-            w_fric_node,
-            T_node,
-            t_peak_seg,
-            t_res_seg,
-            t_mob_seg,
-            F_fric_seg,
-            cum_fric_seg,
-            dw_elastic_seg,
-            W_seg,
-            state_seg,
-        ) = run_tension_model_from_base(layers_df, E, D, gamma_pile, f_tension_opt, 0.5 * (low_wb + high_wb))
+        eval_res = run_tension_model_from_base(layers_df, E, D, gamma_pile, f_tension_opt, 0.5 * (low_wb + high_wb))
+
+    depths = eval_res["depths"]
+    w_total_node = eval_res["w_total"]
+    w_elastic_node = eval_res["w_elastic"]
+    w_fric_node = eval_res["w_fric"]
+    T_node = eval_res["T_node"]
+    t_peak_seg = eval_res["t_peak"]
+    t_res_seg = eval_res["t_res"]
+    t_mob_seg = eval_res["t_mob"]
+    F_fric_seg = eval_res["F_fric"]
+    dw_elastic_seg = eval_res["dw_el"]
+    W_seg = eval_res["W_seg"]
+    state_seg = eval_res["state"]
 
     t0_eval = float(T_node.item(0))
     w0_tot_eval = float(w_total_node.item(0) * 1000.0)
@@ -703,7 +581,7 @@ if len(layers_df) > 0:
     m4.metric("Peak Uplift Capacity T_ult", f"{peak_uplift_capacity:,.1f} kN", f"w_base=0 limit: {T_threshold_zero_toe:,.0f} kN")
 
     if target_T0 > t0_eval + 5.0:
-        st.error(f"כשל שליפה (הרס מלא במתיחה): כוח השליפה המבוקש ({target_T0:,.0f} kN) עובר את תסבולת השליפה המרבית של הכלונס ({peak_uplift_capacity:,.1f} kN).")
+        st.error(f"Pullout Failure: Requested uplift load ({target_T0:,.0f} kN) exceeds ultimate uplift capacity ({peak_uplift_capacity:,.1f} kN).")
 
     st.info(
         f"Head Uplift Breakdown: Elastic Elongation = {w0_el_eval:.2f} mm | Interface/Toe Uplift = {w0_fr_eval:.2f} mm | Total Uplift = {w0_tot_eval:.2f} mm"
@@ -712,7 +590,6 @@ if len(layers_df) > 0:
     c_vis, c_curve = st.columns([1.0, 1.45])
     fig_soil = plot_tension_pile_cross_section(layers_df, depths, D, T_node, t_mob_seg, state_seg, total_weight_kn)
     c_vis.pyplot(fig_soil)
-
 
     fig_ls, ax_a = plt.subplots(figsize=(6.8, 5.2))
     ax_a.plot(w0_tot_list, T0_list, label="Model: Total Uplift (w_total)", color="#1f497d", linewidth=2.4)
@@ -743,7 +620,6 @@ if len(layers_df) > 0:
     ax_a.legend(fontsize=8)
     plt.tight_layout()
     c_curve.pyplot(fig_ls)
-
     st.markdown("---")
     st.subheader("2B. 10-Increment Simulated Uplift Load Test (Instrumented Pile)")
 
@@ -777,14 +653,19 @@ if len(layers_df) > 0:
                 for _ in range(55):
                     mid_wb = 0.5 * (low_wb + high_wb)
                     res_tmp = run_tension_model_from_base(layers_df, E, D, gamma_pile, f_tension_opt, mid_wb)
-                    if float(res_tmp[4].item(0)) < t_req:
+                    if float(res_tmp["T_node"].item(0)) < t_req:
                         low_wb = mid_wb
                     else:
                         high_wb = mid_wb
                 res_s = run_tension_model_from_base(layers_df, E, D, gamma_pile, f_tension_opt, 0.5 * (low_wb + high_wb))
-                failed_step = t_req > float(res_s[4].item(0)) + 5.0
+                failed_step = t_req > float(res_s["T_node"].item(0)) + 5.0
 
-            d_s, wt_s, we_s, wf_s, Tn_s = res_s[0], res_s[1], res_s[2], res_s[3], res_s[4]
+            d_s = res_s["depths"]
+            wt_s = res_s["w_total"]
+            we_s = res_s["w_elastic"]
+            wf_s = res_s["w_fric"]
+            Tn_s = res_s["T_node"]
+
             t_act = float(Tn_s.item(0))
             wt_mm = float(wt_s.item(0) * 1000.0)
             we_mm = float(we_s.item(0) * 1000.0)
@@ -831,11 +712,25 @@ if len(layers_df) > 0:
                 markersize=7,
                 label="10-Step Simulated Uplift",
             )
+            if len(clean_field) > 0:
+                ax_10.plot(
+                    clean_field["Measured Uplift Load T0 (kN)"],
+                    clean_field["Measured Head Uplift w0 (mm)"],
+                    "o-",
+                    color="#8e44ad",
+                    linewidth=2.0,
+                    markersize=6,
+                    label="Field Uplift Test (Measured)",
+                )
             ax_10.set_xlabel("Pile Head Uplift Load T0 (kN)", fontname="Times New Roman")
             ax_10.set_ylabel("Pile Head Upward Disp w0 (mm)", fontname="Times New Roman")
             ax_10.set_title("10-Step Simulated Uplift Test", fontname="Times New Roman", fontweight="bold")
             ax_10.grid(True, linestyle="--", alpha=0.5)
             ax_10.legend(fontsize=8.5)
+            plt.tight_layout()
+            st.pyplot(fig_10)
+            fig_10_for_excel = fig_10
+
         if len(step_profiles) > 0:
             st.markdown("#### Depth Profiles Across Pre-Failure Uplift Steps (Including Pile Toe)")
             col_10w, col_10s = st.columns(2)
@@ -893,16 +788,18 @@ if len(layers_df) > 0:
         s_type = str(layers_df.at[i, "Soil Type"]).strip()
         bg_col = SOIL_COLORS.get(s_type, "#f2f4f4")
         ax_load.axhspan(z_top, z_bot, facecolor=bg_col, alpha=0.35)
-        ax_load.text(
-            max(float(T_node.item(0)) * 0.02, 5.0),
-            0.5 * (z_top + z_bot),
-            f"{s_type} (τ={t_mob_seg.item(i):.1f} kPa | dW={W_seg.item(i):.1f} kN)",
-            va="center",
-            ha="left",
-            fontsize=8,
-            color="#2c3e50",
-            alpha=0.85,
-        )
+        if z_bot - z_top >= 0.35:
+            ax_load.text(
+                max(float(T_node.item(0)) * 0.02, 5.0),
+                0.5 * (z_top + z_bot),
+                f"{s_type} (τ={t_mob_seg.item(i):.1f} kPa | dW={W_seg.item(i):.1f} kN)",
+                va="center",
+                ha="left",
+                fontsize=8,
+                color="#2c3e50",
+                alpha=0.85,
+                fontname="Times New Roman",
+            )
 
     line1 = ax_load.plot(T_node, depths, marker="^", markersize=7, linewidth=2.6, color="#8e44ad", label="Tensile Axial Load T(z) [kN]")
     ax_load.set_xlabel("Tensile Axial Load Along Pile T(z) [kN]", color="#8e44ad", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
@@ -940,171 +837,3 @@ if len(layers_df) > 0:
 
     max_w_plot = max(
         float(layers_df["Residual Disp w_res (mm)"].max()) * 1.4,
-        float(np.max(w_total_node) * 1000.0 * 1.1),
-        12.0,
-    )
-    w_grid_mm = np.linspace(0.0, max_w_plot, 250)
-
-    for i in range(len(layers_df)):
-        s_type = str(layers_df.at[i, "Soil Type"]).strip()
-        z_top, z_bot = depths[i], depths[i + 1]
-        t_p = float(t_peak_seg.item(i))
-        t_r = float(t_res_seg.item(i))
-        w_p = float(layers_df.at[i, "Peak Disp w_peak (mm)"]) / 1000.0
-        w_r = float(layers_df.at[i, "Residual Disp w_res (mm)"]) / 1000.0
-
-        tau_curve = [calc_shear_stress(wm / 1000.0, t_p, t_r, w_p, w_r)[0] for wm in w_grid_mm]
-        line_col = cmap(i % 10)
-        lbl = f"L{i+1}: {s_type} ({z_top:.1f}-{z_bot:.1f}m) | τ_mob={t_mob_seg.item(i):.1f} kPa"
-        ax_ds.plot(w_grid_mm, tau_curve, color=line_col, linewidth=2.0, label=lbl)
-
-        w_op_mm = 0.5 * (float(w_total_node.item(i)) + float(w_total_node.item(i + 1))) * 1000.0
-        t_op = float(t_mob_seg.item(i))
-        ax_ds.scatter([w_op_mm], [t_op], color="red", edgecolor="black", s=65, zorder=6)
-
-    ax_ds.scatter([], [], color="red", edgecolor="black", s=65, label="Current Operating Point (Layer Mid-Depth)")
-    ax_ds.set_xlabel("Interface Shear Displacement Δx [mm]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_ds.set_ylabel("Mobilized Shear Stress τ [kPa]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_ds.set_title("Direct Shear Stress-Displacement Curves by Soil Layer", fontsize=11.5, fontweight="bold", fontname="Times New Roman")
-    ax_ds.set_xlim(0.0, max_w_plot)
-    ax_ds.set_ylim(bottom=0.0)
-    ax_ds.grid(True, linestyle="--", alpha=0.45)
-    ax_ds.legend(bbox_to_anchor=(1.02, 1.0), loc="upper left", fontsize=8.5, frameon=True)
-    plt.tight_layout()
-    st.pyplot(fig_ds)
-
-    st.markdown("---")
-    st.subheader("5. Export Full Tension Engineering Report to Excel (Print-Ready)")
-
-    excel_buffer = io.BytesIO()
-    with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
-        workbook = writer.book
-
-        summary_rows = (
-            ("Analysis Mode", "Tension / Uplift (Pure Physics)"),
-            ("Pile Material", pile_mat),
-            ("Elastic Modulus E (kPa)", f"{E:,.0f}"),
-            ("Unit Weight γ_pile (kN/m³)", f"{gamma_pile:.1f}"),
-            ("Total Pile Self-Weight W (kN)", f"{total_weight_kn:,.1f}"),
-            ("Pile Diameter D (m)", f"{D:.2f}"),
-            ("Pile Length L (m)", f"{depths[-1]:.2f}"),
-            ("Soil Profile Preset", soil_preset),
-            ("Evaluation Uplift Load T0 (kN)", f"{t0_eval:,.1f}"),
-            ("Total Head Uplift w0 (mm)", f"{w0_tot_eval:.2f}"),
-            ("Elastic Elongation (mm)", f"{w0_el_eval:.2f}"),
-            ("Interface/Toe Uplift (mm)", f"{w0_fr_eval:.2f}"),
-            ("Peak Uplift Capacity T_ult (kN)", f"{peak_uplift_capacity:,.1f}"),
-        )
-        summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
-        summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
-
-        export_layers_df = pd.DataFrame({
-            "Layer": range(1, len(layers_df) + 1),
-            "Soil Type": layers_df["Soil Type"],
-            "Depth (m)": [f"{depths[i]:.1f} - {depths[i+1]:.1f}" for i in range(len(layers_df))],
-            "Upward Disp (mm)": w_total_node[:-1] * 1000.0,
-            "Elastic Elong. (mm)": dw_elastic_seg * 1000.0,
-            "Segment Weight dW (kN)": W_seg,
-            "Peak Shear (kPa)": t_peak_seg,
-            "Residual Shear (kPa)": t_res_seg,
-            "Mobilized Shear (kPa)": t_mob_seg,
-            "Layer Friction (kN)": F_fric_seg,
-            "Tensile Load at Top (kN)": T_node[:-1],
-            "State": state_seg,
-        })
-        export_layers_df.to_excel(writer, sheet_name="Summary & Results", startrow=18, index=False)
-
-        ws_res = writer.sheets["Summary & Results"]
-        prof_fmt = workbook.add_format({"bold": True, "font_size": 16, "font_color": "#2e86c1", "font_name": "Times New Roman"})
-        title_fmt = workbook.add_format({"bold": True, "font_size": 13, "font_color": "#1f497d", "font_name": "Times New Roman"})
-
-        ws_res.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_res.write(1, 0, "Tension / Uplift Pile Geomechanical Report", title_fmt)
-        ws_res.set_column("A:B", 28)
-        ws_res.set_column("C:L", 16)
-        ws_res.set_landscape()
-        ws_res.fit_to_pages(1, 0)
-
-        layers_df.to_excel(writer, sheet_name="Soil Input Data", startrow=2, index=False)
-        ws_in = writer.sheets["Soil Input Data"]
-        ws_in.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_in.write(1, 0, "Input Soil Profile & Pressuremeter Parameters", title_fmt)
-        ws_in.set_column("A:G", 22)
-        curve_df = pd.DataFrame({
-            "Uplift Load T0 (kN)": T0_list,
-            "Total Head Uplift w0 (mm)": w0_tot_list,
-            "Elastic Elongation (mm)": w0_el_list,
-            "Interface/Toe Slip (mm)": w0_fr_list,
-            "Cumulative Friction (kN)": cum_fric_list,
-        })
-        curve_df.to_excel(writer, sheet_name="Uplift Load-Disp Curve", startrow=2, index=False)
-        ws_curve = writer.sheets["Uplift Load-Disp Curve"]
-        ws_curve.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_curve.write(1, 0, "Calculated Tension Load-Displacement Curve", title_fmt)
-        ws_curve.set_column("A:E", 24)
-
-        if "sim_t10_df" in st.session_state:
-            st.session_state["sim_t10_df"].to_excel(writer, sheet_name="10-Step Uplift Sim", startrow=2, index=False)
-            ws_sim = writer.sheets["10-Step Uplift Sim"]
-            ws_sim.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-            ws_sim.write(1, 0, "10-Increment Simulated Uplift Load Test", title_fmt)
-            ws_sim.set_column("A:G", 20)
-
-        if "sim_t10_profiles" in st.session_state and len(st.session_state["sim_t10_profiles"]) > 0:
-            prof_rows = []
-            for prof in st.session_state["sim_t10_profiles"]:
-                for z_val, w_val, sig_val, t_val in zip(prof["depths"], prof["w_mm"], prof["sigma_kPa"], prof["T_kN"]):
-                    prof_rows.append({
-                        "Step": prof["step"],
-                        "Head Uplift T0 (kN)": round(prof["T0"], 1),
-                        "Depth z (m)": round(float(z_val), 2),
-                        "Upward Disp w(z) (mm)": round(float(w_val), 3),
-                        "Tensile Stress σ_t(z) (kPa)": round(float(sig_val), 1),
-                        "Tensile Load T(z) (kN)": round(float(t_val), 1),
-                    })
-            pd.DataFrame(prof_rows).to_excel(writer, sheet_name="10-Step Depth Profiles", startrow=2, index=False)
-            ws_p10 = writer.sheets["10-Step Depth Profiles"]
-            ws_p10.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-            ws_p10.write(1, 0, "Depth Profiles Across Pre-Failure Uplift Steps", title_fmt)
-            ws_p10.set_column("A:F", 22)
-
-        ws_charts = workbook.add_worksheet("Engineering Charts")
-        ws_charts.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_charts.write(1, 0, "Tension Pile Graphical Output (Spaced Layout)", title_fmt)
-        ws_charts.set_landscape()
-        ws_charts.fit_to_pages(1, 5)
-
-        chart_list = [
-            (fig_soil, "A4", 0.62),
-            (fig_ls, "J4", 0.62),
-            (fig_comb, "A30", 0.62),
-            (fig_ds, "A56", 0.62),
-        ]
-        if fig_10_for_excel is not None:
-            chart_list.append((fig_10_for_excel, "A82", 0.62))
-        if fig_10w_for_excel is not None:
-            chart_list.append((fig_10w_for_excel, "A108", 0.62))
-        if fig_10s_for_excel is not None:
-            chart_list.append((fig_10s_for_excel, "J108", 0.62))
-
-        for idx_c, (fig_obj, cell_pos, scale_val) in enumerate(chart_list):
-            img_buf = io.BytesIO()
-            fig_obj.savefig(img_buf, format="png", dpi=180, bbox_inches="tight")
-            img_buf.seek(0)
-            ws_charts.insert_image(
-                cell_pos,
-                f"chart_t_{idx_c}.png",
-                {
-                    "image_data": img_buf,
-                    "x_scale": scale_val,
-                    "y_scale": scale_val,
-                },
-            )
-
-    st.download_button(
-        label="Download Full Tension Excel Report (.xlsx)",
-        data=excel_buffer.getvalue(),
-        file_name=f"Tension_Pile_Report_D{D}_L{depths[-1]:.0f}m.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
-
