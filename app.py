@@ -54,13 +54,13 @@ SOIL_COLORS = {
 
 def calc_shear_stress(w, t_peak, t_res, w_p, w_r):
     if w <= 1e-9 or t_peak <= 0:
-        return 0.0, "No Displacement"
+        return {"tau": 0.0, "state": "No Displacement"}
     if w <= w_p:
-        return (t_peak / w_p) * w, "Elastic"
+        return {"tau": (t_peak / w_p) * w, "state": "Elastic"}
     if w <= w_r:
         slope = (t_peak - t_res) / max((w_r - w_p), 1e-6)
-        return t_peak - slope * (w - w_p), "Softening"
-    return t_res, "Residual"
+        return {"tau": t_peak - slope * (w - w_p), "state": "Softening"}
+    return {"tau": t_res, "state": "Residual"}
 
 
 def calc_base_load(w_base_m, base_model_type, A, B_parab, q_ult_hyp, k_init_hyp, base_table_df):
@@ -84,21 +84,21 @@ def run_pile_model_partial_load(layers_df, E, D, target_P0):
     n_s = len(layers_df)
 
     if target_P0 <= 1e-6:
-        return (
-            depths,
-            np.zeros(n_s + 1),
-            np.zeros(n_s + 1),
-            np.zeros(n_s + 1),
-            np.zeros(n_s + 1),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            np.zeros(n_s),
-            0.0,
-            ["No Displacement"] * n_s,
-        )
+        return {
+            "depths": depths,
+            "w_total": np.zeros(n_s + 1),
+            "w_elastic": np.zeros(n_s + 1),
+            "w_fric": np.zeros(n_s + 1),
+            "P_node": np.zeros(n_s + 1),
+            "t_peak": np.zeros(n_s),
+            "t_res": np.zeros(n_s),
+            "t_mob": np.zeros(n_s),
+            "F_fric": np.zeros(n_s),
+            "cum_fric": np.zeros(n_s),
+            "dw_el": np.zeros(n_s),
+            "q_base": 0.0,
+            "state": ["No Displacement"] * n_s,
+        }
 
     low_w, high_w = 0.0, 0.25
     for _ in range(65):
@@ -115,7 +115,7 @@ def run_pile_model_partial_load(layers_df, E, D, target_P0):
 
             w_bot_est = max(w_curr - (P_curr * dz_s) / (E * A), 0.0)
             w_mid = 0.5 * (w_curr + w_bot_est)
-            tm, _ = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
+            tm = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)["tau"]
             ff = U * dz_s * tm
             P_next = max(P_curr - ff, 0.0)
             P_avg = 0.5 * (P_curr + P_next)
@@ -147,30 +147,32 @@ def run_pile_model_partial_load(layers_df, E, D, target_P0):
         w_p = layers_df.at[idx, "Peak Disp w_peak (mm)"] / 1000.0
         w_r = layers_df.at[idx, "Residual Disp w_res (mm)"] / 1000.0
 
-        if P_node[idx] <= 1e-6:
+        if P_node.item(idx) <= 1e-6:
             tm, st_txt = 0.0, "No Displacement"
             ff = 0.0
-            P_node[idx + 1] = 0.0
+            P_node.put(idx + 1, 0.0)
             dw_el = 0.0
-            w_total_node[idx + 1] = 0.0
+            w_total_node.put(idx + 1, 0.0)
         else:
-            w_bot_est = max(w_total_node[idx] - (P_node[idx] * dz_s) / (E * A), 0.0)
-            w_mid = 0.5 * (w_total_node[idx] + w_bot_est)
-            tm, st_txt = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
+            w_bot_est = max(w_total_node.item(idx) - (P_node.item(idx) * dz_s) / (E * A), 0.0)
+            w_mid = 0.5 * (w_total_node.item(idx) + w_bot_est)
+            sh_res = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
+            tm = sh_res["tau"]
+            st_txt = sh_res["state"]
             ff_max = U * dz_s * tm
-            ff = min(P_node[idx], ff_max)
-            if ff < ff_max and P_node[idx] > 0:
+            ff = min(P_node.item(idx), ff_max)
+            if ff < ff_max and P_node.item(idx) > 0:
                 tm = ff / (U * dz_s)
-            P_node[idx + 1] = max(P_node[idx] - ff, 0.0)
-            P_avg = 0.5 * (P_node[idx] + P_node[idx + 1])
+            P_node.put(idx + 1, max(P_node.item(idx) - ff, 0.0))
+            P_avg = 0.5 * (P_node.item(idx) + P_node.item(idx + 1))
             dw_el = (P_avg * dz_s) / (E * A)
-            w_total_node[idx + 1] = max(w_total_node[idx] - dw_el, 0.0)
+            w_total_node.put(idx + 1, max(w_total_node.item(idx) - dw_el, 0.0))
 
-        t_peak_seg[idx] = t_p
-        t_res_seg[idx] = t_r
-        t_mob_seg[idx] = tm
-        F_fric_seg[idx] = ff
-        dw_elastic_seg[idx] = dw_el
+        t_peak_seg.put(idx, t_p)
+        t_res_seg.put(idx, t_r)
+        t_mob_seg.put(idx, tm)
+        F_fric_seg.put(idx, ff)
+        dw_elastic_seg.put(idx, dw_el)
         state_seg[idx] = st_txt
 
     w_elastic_node = np.append(np.cumsum(dw_elastic_seg[::-1])[::-1], 0.0)
@@ -178,21 +180,23 @@ def run_pile_model_partial_load(layers_df, E, D, target_P0):
     cum_fric_seg = np.cumsum(F_fric_seg)
     q_base = float(P_node.item(-1)) / A
 
-    return (
-        depths,
-        w_total_node,
-        w_elastic_node,
-        w_fric_node,
-        P_node,
-        t_peak_seg,
-        t_res_seg,
-        t_mob_seg,
-        F_fric_seg,
-        cum_fric_seg,
-        dw_elastic_seg,
-        q_base,
-        state_seg,
-    )
+    return {
+        "depths": depths,
+        "w_total": w_total_node,
+        "w_elastic": w_elastic_node,
+        "w_fric": w_fric_node,
+        "P_node": P_node,
+        "t_peak": t_peak_seg,
+        "t_res": t_res_seg,
+        "t_mob": t_mob_seg,
+        "F_fric": F_fric_seg,
+        "cum_fric": cum_fric_seg,
+        "dw_el": dw_elastic_seg,
+        "q_base": q_base,
+        "state": state_seg,
+    }
+
+
 def find_max_friction_load_zero_base(layers_df, E, D):
     U = np.pi * D
     depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
@@ -212,8 +216,7 @@ def find_max_friction_load_zero_base(layers_df, E, D):
     for _ in range(60):
         mid_P = 0.5 * (low_P + high_P)
         res = run_pile_model_partial_load(layers_df, E, D, mid_P)
-        P_node_res = res
-        if float(P_node_res.item(-1)) <= 1e-3:
+        if float(res["P_node"].item(-1)) <= 1e-3:
             low_P = mid_P
         else:
             high_P = mid_P
@@ -240,10 +243,11 @@ def run_pile_model_from_base(
     dw_elastic_seg = np.zeros(num_layers)
     state_seg = [""] * num_layers
 
-    w_total_node[num_layers] = w_base_m
-    w_elastic_node[num_layers] = 0.0
-    P_node[num_layers] = calc_base_load(
-        w_base_m, base_model_type, A, B_parab, q_ult_hyp, k_init_hyp, base_table_df
+    w_total_node.put(num_layers, w_base_m)
+    w_elastic_node.put(num_layers, 0.0)
+    P_node.put(
+        num_layers,
+        calc_base_load(w_base_m, base_model_type, A, B_parab, q_ult_hyp, k_init_hyp, base_table_df),
     )
 
     for i in range(num_layers - 1, -1, -1):
@@ -257,47 +261,29 @@ def run_pile_model_from_base(
         t_p = sig_h * np.tan(np.radians(d_peak))
         t_r = sig_h * np.tan(np.radians(d_res))
 
-        w_top_est = w_total_node[i + 1] + (P_node[i + 1] * dz) / (E * A)
-        w_mid = 0.5 * (w_total_node[i + 1] + w_top_est)
+        w_top_est = w_total_node.item(i + 1) + (P_node.item(i + 1) * dz) / (E * A)
+        w_mid = 0.5 * (w_total_node.item(i + 1) + w_top_est)
 
-        t_mob, state = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
+        sh_res = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
+        t_mob = sh_res["tau"]
+        state = sh_res["state"]
         F_fric = U * dz * t_mob
 
-        P_node[i] = P_node[i + 1] + F_fric
-        P_mean = 0.5 * (P_node[i] + P_node[i + 1])
+        P_node.put(i, P_node.item(i + 1) + F_fric)
+        P_mean = 0.5 * (P_node.item(i) + P_node.item(i + 1))
 
         dw_el = (P_mean * dz) / (E * A)
-        dw_elastic_seg[i] = dw_el
-        w_elastic_node[i] = w_elastic_node[i + 1] + dw_el
-        w_total_node[i] = w_total_node[i + 1] + dw_el
+        dw_elastic_seg.put(i, dw_el)
+        w_elastic_node.put(i, w_elastic_node.item(i + 1) + dw_el)
+        w_total_node.put(i, w_total_node.item(i + 1) + dw_el)
 
-        t_peak_seg[i] = t_p
-        t_res_seg[i] = t_r
-        t_mob_seg[i] = t_mob
-        F_fric_seg[i] = F_fric
+        t_peak_seg.put(i, t_p)
+        t_res_seg.put(i, t_r)
+        t_mob_seg.put(i, t_mob)
+        F_fric_seg.put(i, F_fric)
         state_seg[i] = state
 
     w_fric_node = np.maximum(w_total_node - w_elastic_node, 0.0)
-    cum_fric_seg = np.cumsum(F_fric_seg)
-    q_base = float(P_node.item(-1)) / A
-
-    return (
-        depths,
-        w_total_node,
-        w_elastic_node,
-        w_fric_node,
-        P_node,
-        t_peak_seg,
-        t_res_seg,
-        t_mob_seg,
-        F_fric_seg,
-        cum_fric_seg,
-        dw_elastic_seg,
-        q_base,
-        state_seg,
-    )
-
-
 def plot_pile_soil_cross_section(layers_df, depths, D, P_node, t_mob_seg, state_seg, q_base):
     fig, ax = plt.subplots(figsize=(5.6, 6.2))
     max_depth = depths[-1]
@@ -364,7 +350,7 @@ def plot_pile_soil_cross_section(layers_df, depths, D, P_node, t_mob_seg, state_
     return fig
 
 
-def sync_depths_and_thickness(df, source="thickness"):
+def sync_depths_and_thickness(df):
     df = df.copy().reset_index(drop=True)
     if len(df) == 0:
         return df
@@ -444,255 +430,71 @@ P_max_user = st.sidebar.number_input("Max Load for Curve P_max (kN):", min_value
 
 base_model_type = st.sidebar.radio(
     "Base Resistance Model:",
-def find_max_friction_load_zero_base(layers_df, E, D):
-    U = np.pi * D
-    depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
-    n_s = len(layers_df)
+    ("Hyperbolic (Classic Load Test)", "Parabolic (B * sqrt(w))", "Custom Load Test Table"),
+)
 
-    max_possible_P = 0.0
-    for idx in range(n_s):
-        dz_s = max(depths[idx + 1] - depths[idx], 0.01)
-        sig_h = layers_df.at[idx, "Initial Pressuremeter σ'h (kPa)"]
-        t_p = sig_h * np.tan(np.radians(layers_df.at[idx, "Peak Friction δ_peak (°)"]))
-        max_possible_P += U * dz_s * t_p
+B_parab, q_ult_hyp, k_init_hyp = 1500.0, 3500.0, 150000.0
+base_rows = ((0.0, 0.0), (2.0, 180.0), (5.0, 380.0), (10.0, 620.0), (20.0, 900.0), (40.0, 1150.0), (80.0, 1300.0))
+default_base_table = pd.DataFrame.from_records(base_rows, columns=("Base Settlement (mm)", "Base Load (kN)"))
 
-    if max_possible_P <= 0:
-        return 0.0
+if base_model_type == "Hyperbolic (Classic Load Test)":
+    q_ult_hyp = st.sidebar.number_input("Ultimate Base Stress q_ult (kPa)", value=3500.0, step=250.0)
+    k_init_hyp = st.sidebar.number_input("Initial Base Stiffness k_init (kPa/m)", value=150000.0, step=10000.0)
+elif base_model_type == "Parabolic (B * sqrt(w))":
+    B_parab = st.sidebar.number_input("Parabolic Base Factor B (kN/m^0.5)", value=1500.0, step=100.0)
+else:
+    st.sidebar.write("Edit Base Load Test Table:")
+    default_base_table = st.sidebar.data_editor(default_base_table, num_rows="dynamic", hide_index=True)
 
-    low_P, high_P = 0.0, max_possible_P * 1.2
-    for _ in range(60):
-        mid_P = 0.5 * (low_P + high_P)
-        res = run_pile_model_partial_load(layers_df, E, D, mid_P)
-        P_node_res = res[4]
-        if float(P_node_res.item(-1)) <= 1e-3:
-            low_P = mid_P
+st.subheader("1. Soil Profile & Layer Thickness Table (Editable)")
+
+btn_c1, btn_c2, btn_c3, _ = st.columns([1.1, 1.2, 1.1, 2.6])
+with btn_c1:
+    if st.button("+ Add Soil Layer", use_container_width=True):
+        cur_df = st.session_state["sc_layers_df"].copy()
+        if len(cur_df) > 0:
+            last_row = cur_df.iloc[-1].to_dict()
+            last_row["Layer Thickness (m)"] = 1.0
+            last_row["Bottom Depth (m)"] = round(float(last_row["Bottom Depth (m)"]) + 1.0, 3)
         else:
-            high_P = mid_P
+            last_row = {
+                "Layer Thickness (m)": 1.0,
+                "Bottom Depth (m)": 1.0,
+                "Soil Type": "Dense Sand",
+                "Initial Pressuremeter σ'h (kPa)": 100.0,
+                "Peak Friction δ_peak (°)": round(35.8 * f_peak, 1),
+                "Peak Disp w_peak (mm)": 2.0,
+                "Residual Friction δ_res (°)": round(30.1 * f_res, 1),
+                "Residual Disp w_res (mm)": 6.0,
+            }
+        st.session_state["sc_layers_df"] = pd.concat([cur_df, pd.DataFrame([last_row])], ignore_index=True)
+        st.rerun()
 
-    return low_P
+with btn_c2:
+    if st.button("- Remove Last Layer", use_container_width=True):
+        cur_df = st.session_state["sc_layers_df"].copy()
+        if len(cur_df) > 1:
+            st.session_state["sc_layers_df"] = cur_df.iloc[:-1].reset_index(drop=True)
+            st.rerun()
 
+with btn_c3:
+    if st.button("Reset Preset Profile", use_container_width=True):
+        st.session_state["sc_layers_df"] = build_preset_df(soil_preset, f_peak, f_res)
+        st.rerun()
 
-if len(layers_df) > 0:
-    F_fric_at_zero_base = find_max_friction_load_zero_base(layers_df, E, D)
-    P0_list, w0_tot_list, w0_el_list, w0_fr_list, Pbase_list, cum_fric_list = [], [], [], [], [], []
-    partial_loads = []
+st.caption("Edit Layer Thickness (m) to automatically update Bottom Depth (m) and total pile length L, or add/remove rows directly.")
 
-    if F_fric_at_zero_base > 0:
-        partial_loads = np.linspace(0.0, min(F_fric_at_zero_base, P_max_user), 40)
+edited_df = st.data_editor(
+    st.session_state["sc_layers_df"],
+    num_rows="dynamic",
+    use_container_width=True,
+    hide_index=True,
+    key="sc_soil_editor",
+    column_config={
+        "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
+        "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
+        "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
+    },
+)
 
-    for p_val in partial_loads:
-        _, wt, we, wf, Pn, _, _, _, _, cf, _, _, _ = run_pile_model_partial_load(layers_df, E, D, p_val)
-        P0_list.append(float(Pn.item(0)))
-        w0_tot_list.append(float(wt.item(0) * 1000.0))
-        w0_el_list.append(float(we.item(0) * 1000.0))
-        w0_fr_list.append(float(wf.item(0) * 1000.0))
-        Pbase_list.append(0.0)
-        cum_fric_list.append(float(cf.item(-1)))
-
-    if P_max_user > F_fric_at_zero_base:
-        wb_grid = np.linspace(0.0001, 0.15, 250)
-        last_w_mm = w0_tot_list[-1] if len(w0_tot_list) > 0 else 0.0
-        for wb in wb_grid:
-            _, wt, we, wf, Pn, _, _, _, _, cf, _, _, _ = run_pile_model_from_base(
-                layers_df, E, D, wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
-            )
-            p_curr = float(Pn.item(0))
-            w_curr_mm = float(wt.item(0) * 1000.0)
-            if w_curr_mm > last_w_mm and p_curr >= F_fric_at_zero_base * 0.85:
-                P0_list.append(p_curr)
-                w0_tot_list.append(w_curr_mm)
-                w0_el_list.append(float(we.item(0) * 1000.0))
-                w0_fr_list.append(float(wf.item(0) * 1000.0))
-                Pbase_list.append(float(Pn.item(-1)))
-                cum_fric_list.append(float(cf.item(-1)))
-                last_w_mm = w_curr_mm
-
-            if p_curr >= P_max_user:
-                break
-
-    st.markdown("---")
-    st.subheader("2. Interactive Load Evaluation & Simulation Results")
-
-    target_P0 = st.slider(
-        "Select Evaluation Head Load P0 (kN):",
-        min_value=0.0,
-        max_value=float(P_max_user),
-        value=min(round(F_fric_at_zero_base * 0.5, 1), float(P_max_user)),
-        step=10.0,
-    )
-
-    if target_P0 <= F_fric_at_zero_base:
-        (
-            depths,
-            w_total_node,
-            w_elastic_node,
-            w_fric_node,
-            P_node,
-            t_peak_seg,
-            t_res_seg,
-            t_mob_seg,
-            F_fric_seg,
-            cum_fric_seg,
-            dw_elastic_seg,
-            q_base,
-            state_seg,
-        ) = run_pile_model_partial_load(layers_df, E, D, target_P0)
-    else:
-        low_wb, high_wb = 0.0, 0.5
-        for _ in range(55):
-            mid_wb = 0.5 * (low_wb + high_wb)
-            res_tmp = run_pile_model_from_base(
-                layers_df, E, D, mid_wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
-            )
-            P_node_tmp = res_tmp[4]
-            if float(P_node_tmp.item(0)) < target_P0:
-                low_wb = mid_wb
-            else:
-                high_wb = mid_wb
-
-        (
-            depths,
-            w_total_node,
-            w_elastic_node,
-            w_fric_node,
-            P_node,
-            t_peak_seg,
-            t_res_seg,
-            t_mob_seg,
-            F_fric_seg,
-            cum_fric_seg,
-            dw_elastic_seg,
-            q_base,
-            state_seg,
-        ) = run_pile_model_from_base(
-            layers_df, E, D, 0.5 * (low_wb + high_wb), base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
-        )
-
-    p0_eval = float(P_node.item(0))
-    w0_tot_eval = float(w_total_node.item(0) * 1000.0)
-    w0_el_eval = float(w_elastic_node.item(0) * 1000.0)
-    w0_fr_eval = float(w_fric_node.item(0) * 1000.0)
-
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Head Load P0", f"{p0_eval:,.1f} kN", f"{p0_eval/10.0:,.1f} ton")
-    m2.metric("Total Head Disp w0", f"{w0_tot_eval:.2f} mm")
-    m3.metric("Base Load P_base", f"{float(P_node.item(-1)):,.1f} kN", f"q_base: {q_base:,.0f} kPa")
-    m4.metric("Friction Load (q_base=0)", f"{F_fric_at_zero_base:,.1f} kN")
-
-    if target_P0 > p0_eval + 5.0:
-        st.error(f"Geotechnical Bearing Failure: Applied head load ({target_P0:,.0f} kN) exceeds ultimate pile capacity ({p0_eval:,.1f} kN).")
-
-    st.info(
-        f"Head Displacement Breakdown: Elastic = {w0_el_eval:.2f} mm | Friction/Soil = {w0_fr_eval:.2f} mm | Total = {w0_tot_eval:.2f} mm"
-    )
-
-    c_vis, c_curve = st.columns([1.0, 1.45])
-    fig_soil = plot_pile_soil_cross_section(layers_df, depths, D, P_node, t_mob_seg, state_seg, q_base)
-    c_vis.pyplot(fig_soil)
-
-    fig_ls, ax_a = plt.subplots(figsize=(6.8, 5.2))
-    ax_a.plot(w0_tot_list, P0_list, label="Model: Total Disp (w_total)", color="#1f497d", linewidth=2.4)
-    ax_a.plot(w0_el_list, P0_list, "--", label="Model: Elastic Shortening (w_elastic)", color="#2e75b6")
-    ax_a.plot(w0_fr_list, P0_list, "-.", label="Model: Friction/Base Disp (w_fric)", color="#e67e22")
-
-    clean_field = field_test_df.dropna()
-    if len(clean_field) > 0:
-        ax_a.plot(
-            clean_field.get("Measured Head Settlement w0 (mm)"),
-            clean_field.get("Measured Head Load P0 (kN)"),
-            "o-",
-            color="#8e44ad",
-            linewidth=1.8,
-            markersize=6,
-            label="Field Load Test (Measured)",
-        )
-
-    ax_a.axhline(F_fric_at_zero_base, color="green", linestyle=":", label=f"Friction Limit q_base=0 ({F_fric_at_zero_base:.0f} kN)")
-    ax_a.scatter([w0_tot_eval], [p0_eval], color="red", s=80, zorder=6, label="Current Evaluation Point")
-    ax_a.set_ylim(0, P_max_user * 1.05)
-    ax_a.set_xlim(0, 50)
-    ax_a.set_xlabel("Pile Head Settlement w0 (mm)", fontname="Times New Roman")
-    ax_a.set_ylabel("Pile Head Load P0 (kN)", fontname="Times New Roman")
-    ax_a.set_title(f"Load-Settlement Curve (0 to {P_max_user:,.0f} kN)", fontname="Times New Roman", fontweight="bold")
-    ax_a.grid(True, linestyle="--", alpha=0.5)
-    ax_a.legend(fontsize=8)
-    plt.tight_layout()
-    c_curve.pyplot(fig_ls)
-
-    st.markdown("---")
-    st.subheader("2B. 10-Increment Simulated Load Test vs. Field Test (Instrumented Pile)")
-
-    col_sim1, _ = st.columns([1.2, 1.8])
-    with col_sim1:
-        sim_max_load = st.number_input(
-            "Enter Maximum Load for 10-Step Simulation (kN):",
-            min_value=50.0,
-            max_value=50000.0,
-            value=float(P_max_user),
-            step=100.0,
-            key="sim_max_load_input",
-        )
-    run_10_steps_btn = st.button("Run 10-Step Load Test Simulation", type="primary")
-    fig_10_for_excel = None
-    fig_10w_for_excel = None
-    fig_10s_for_excel = None
-
-    if run_10_steps_btn or "sim_10_df" in st.session_state:
-        A_pile = np.pi * (D ** 2) / 4.0
-        step_loads = np.linspace(0.0, sim_max_load, 11)
-        sim_records = []
-        step_profiles = []
-
-        for step_idx, p_req in enumerate(step_loads):
-            if p_req <= F_fric_at_zero_base:
-                res_s = run_pile_model_partial_load(layers_df, E, D, p_req)
-            else:
-                low_wb, high_wb = 0.0, 0.5
-                for _ in range(55):
-                    mid_wb = 0.5 * (low_wb + high_wb)
-                    res_tmp = run_pile_model_from_base(
-                        layers_df, E, D, mid_wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
-                    )
-                    if float(res_tmp[4].item(0)) < p_req:
-                        low_wb = mid_wb
-                    else:
-                        high_wb = mid_wb
-                res_s = run_pile_model_from_base(
-                    layers_df, E, D, 0.5 * (low_wb + high_wb), base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
-                )
-
-            d_s = res_s[0]
-            wt_s = res_s[1]
-            we_s = res_s[2]
-            wf_s = res_s[3]
-            Pn_s = res_s[4]
-            qb_s = res_s[11]
-
-            p_act = float(Pn_s.item(0))
-            wt_mm = float(wt_s.item(0) * 1000.0)
-            we_mm = float(we_s.item(0) * 1000.0)
-            wf_mm = float(wf_s.item(0) * 1000.0)
-            pb_kn = float(Pn_s.item(-1))
-            st_msg = "OK (Friction)" if p_req <= F_fric_at_zero_base else ("Plunging Failure!" if p_req > p_act + 5.0 else "OK (Shaft + Base)")
-
-            sim_records.append({
-                "Step": step_idx,
-                "Target Load (kN)": round(float(p_req), 1),
-                "Achieved Load P0 (kN)": round(p_act, 1),
-                "Head Settlement w0 (mm)": round(wt_mm, 2),
-                "Elastic Comp. (mm)": round(we_mm, 2),
-                "Soil/Base Disp. (mm)": round(wf_mm, 2),
-                "Base Load P_base (kN)": round(pb_kn, 1),
-                "Base Stress q_base (kPa)": round(float(qb_s), 1),
-                "Status": st_msg,
-            })
-
-            step_profiles.append({
-                "step": step_idx,
-                "P0": p_act,
-                "depths": d_s,
-                "w_mm": wt_s * 1000.0,
-                "sigma_kPa": Pn_s / A_pile,
-                "P_kN": Pn_s,
-            })
-
+if len(edited_df) > 0:
