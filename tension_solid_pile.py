@@ -708,41 +708,48 @@ if len(layers_df) > 0:
         st.session_state["sim_t10_df"] = pd.DataFrame(sim_records)
         st.session_state["sim_t10_profiles"] = step_profiles
 
-        sim_t10_df = st.session_state["sim_t10_df"]
-        c_tbl10, c_plt10 = st.columns([1.2, 1.2])
-        with c_tbl10:
-            st.dataframe(sim_t10_df, use_container_width=True, hide_index=True)
+                sim_t10_df = st.session_state["sim_t10_df"]
+        st.dataframe(sim_t10_df, use_container_width=True, hide_index=True)
 
-        with c_plt10:
-            fig_10, ax_10 = plt.subplots(figsize=(6.2, 4.5))
-            ax_10.plot(T0_list, w0_tot_list, color="#aeb6bf", linestyle="--", linewidth=1.5, label="Continuous Model Curve")
+        fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.2))
+        ax_10.plot(
+            T0_list,
+            w0_tot_list,
+            color="#7f8c8d",
+            linestyle="--",
+            linewidth=1.8,
+            label="Theoretical Model Envelope (Continuous)",
+        )
+        ax_10.plot(
+            sim_t10_df["Achieved Uplift T0 (kN)"],
+            sim_t10_df["Head Uplift w0 (mm)"],
+            "s-",
+            color="#d35400",
+            linewidth=2.5,
+            markersize=8,
+            label="10-Step Simulated Uplift Test",
+        )
+        if len(clean_field) > 0:
             ax_10.plot(
-                sim_t10_df["Achieved Uplift T0 (kN)"],
-                sim_t10_df["Head Uplift w0 (mm)"],
-                "s-",
-                color="#d35400",
+                clean_field["Measured Uplift Load T0 (kN)"],
+                clean_field["Measured Head Uplift w0 (mm)"],
+                "o-",
+                color="#8e44ad",
                 linewidth=2.2,
                 markersize=7,
-                label="10-Step Simulated Uplift",
+                label="Field Uplift Test (Measured)",
             )
-            if len(clean_field) > 0:
-                ax_10.plot(
-                    clean_field["Measured Uplift Load T0 (kN)"],
-                    clean_field["Measured Head Uplift w0 (mm)"],
-                    "o-",
-                    color="#8e44ad",
-                    linewidth=2.0,
-                    markersize=6,
-                    label="Field Uplift Test (Measured)",
-                )
-            ax_10.set_xlabel("Pile Head Uplift Load T0 (kN)", fontname="Times New Roman")
-            ax_10.set_ylabel("Pile Head Upward Disp w0 (mm)", fontname="Times New Roman")
-            ax_10.set_title("10-Step Simulated Uplift Test", fontname="Times New Roman", fontweight="bold")
-            ax_10.grid(True, linestyle="--", alpha=0.5)
-            ax_10.legend(fontsize=8.5)
-            plt.tight_layout()
-            st.pyplot(fig_10)
-            fig_10_for_excel = fig_10
+        ax_10.set_ylim(0, 60)
+        ax_10.set_xlim(0, max(float(sim_t10_df["Achieved Uplift T0 (kN)"].max()) * 1.15, 200.0))
+        ax_10.set_xlabel("Pile Head Uplift Load T0 (kN)", fontsize=11, fontweight="bold", fontname="Times New Roman")
+        ax_10.set_ylabel("Pile Head Upward Displacement w0 (mm)", fontsize=11, fontweight="bold", fontname="Times New Roman")
+        ax_10.set_title("10-Step Simulated Uplift Load Test vs. Field Data", fontsize=12.5, fontweight="bold", fontname="Times New Roman")
+        ax_10.grid(True, linestyle="--", alpha=0.5)
+        ax_10.legend(fontsize=9.5, loc="upper left", frameon=True)
+        plt.tight_layout()
+        st.pyplot(fig_10)
+        fig_10_for_excel = fig_10
+
 
         if len(step_profiles) > 0:
             st.markdown("#### Depth Profiles Across Pre-Failure Uplift Steps (Including Pile Toe)")
