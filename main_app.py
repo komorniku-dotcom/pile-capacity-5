@@ -24,8 +24,11 @@ st.sidebar.markdown(
 )
 
 pages = {
+    "Overview (ראשי)": [
+        st.Page("home.py", title="Home - דף הבית", default=True),
+    ],
     "Solid Piles (כלונסאות מלאים)": [
-        st.Page("app.py", title="1. Solid Pile - Compression (לחיצה)", default=True),
+        st.Page("app.py", title="1. Solid Pile - Compression (לחיצה)"),
         st.Page("tension_solid_pile.py", title="2. Solid Pile - Tension / Uplift (מתיחה)"),
     ],
     "Hollow & Open-Ended Piles (כלונסאות חלולים)": [
