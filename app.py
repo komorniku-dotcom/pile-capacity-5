@@ -762,5 +762,208 @@ if len(layers_df) > 0:
         with c_plt10:
             fig_10, ax_10 = plt.subplots(figsize=(6.2, 4.5))
             ax_10.plot(P0_list, w0_tot_list, color="#aeb6bf", linestyle="--", linewidth=1.5, label="Continuous Model Curve")
-            ax_10.plot(
+                        ax_10.plot(
                 sim_10_df["Achieved Load P0 (kN)"],
+                sim_10_df["Head Settlement w0 (mm)"],
+                "s-",
+                color="#d35400",
+                linewidth=2.2,
+                markersize=7,
+                label="10-Step Simulated Test",
+            )
+            if len(clean_field) > 0:
+                ax_10.plot(
+                    clean_field["Measured Head Load P0 (kN)"],
+                    clean_field["Measured Head Settlement w0 (mm)"],
+                    "o-",
+                    color="#8e44ad",
+                    linewidth=2.0,
+                    markersize=6,
+                    label="Field Load Test (Measured)",
+                )
+            ax_10.invert_yaxis()
+            ax_10.set_xlabel("Pile Head Load P0 (kN)", fontname="Times New Roman")
+            ax_10.set_ylabel("Pile Head Settlement w0 (mm)", fontname="Times New Roman")
+            ax_10.set_title("10-Step Simulated Load Test vs. Field Data", fontname="Times New Roman", fontweight="bold")
+            ax_10.grid(True, linestyle="--", alpha=0.5)
+            ax_10.legend(fontsize=8.5)
+            plt.tight_layout()
+            st.pyplot(fig_10)
+            fig_10_for_excel = fig_10
+
+        st.markdown("#### Depth Profiles Across All 10 Load Steps (Including Pile Toe / Base)")
+        col_10w, col_10s = st.columns(2)
+        cmap_steps = plt.get_cmap("viridis", len(step_profiles))
+
+        with col_10w:
+            fig_10w, ax_10w = plt.subplots(figsize=(6.2, 5.2))
+            for idx_p, prof in enumerate(step_profiles):
+                ax_10w.plot(
+                    prof["w_mm"],
+                    prof["depths"],
+                    marker="o",
+                    markersize=4.5,
+                    linewidth=1.8,
+                    color=cmap_steps(idx_p),
+                    label=f"Step {prof['step']}: P0={prof['P0']:.0f} kN",
+                )
+            ax_10w.invert_yaxis()
+            ax_10w.set_xlabel("Axial Displacement w(z) [mm]", fontweight="bold", fontname="Times New Roman")
+            ax_10w.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
+            ax_10w.set_title("Displacement Along Pile & Toe (All Load Steps)", fontweight="bold", fontname="Times New Roman")
+            ax_10w.grid(True, linestyle="--", alpha=0.5)
+            ax_10w.legend(fontsize=7.5, loc="lower right")
+            plt.tight_layout()
+            st.pyplot(fig_10w)
+            fig_10w_for_excel = fig_10w
+
+        with col_10s:
+            fig_10s, ax_10s = plt.subplots(figsize=(6.2, 5.2))
+            for idx_p, prof in enumerate(step_profiles):
+                ax_10s.plot(
+                    prof["sigma_kPa"],
+                    prof["depths"],
+                    marker="^",
+                    markersize=4.5,
+                    linewidth=1.8,
+                    color=cmap_steps(idx_p),
+                    label=f"Step {prof['step']}: P0={prof['P0']:.0f} kN",
+                )
+            ax_10s.invert_yaxis()
+            ax_10s.set_xlabel("Axial Stress σ(z) = P(z)/A [kPa]", fontweight="bold", fontname="Times New Roman")
+            ax_10s.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
+            ax_10s.set_title("Axial Stress Along Pile & Toe (All Load Steps)", fontweight="bold", fontname="Times New Roman")
+            ax_10s.grid(True, linestyle="--", alpha=0.5)
+            ax_10s.legend(fontsize=7.5, loc="lower right")
+            plt.tight_layout()
+            st.pyplot(fig_10s)
+            fig_10s_for_excel = fig_10s
+
+    st.subheader("3. Combined Depth Profile: Axial Load & Settlement Along the Pile")
+    fig_comb, ax_load = plt.subplots(figsize=(10.5, 5.2))
+
+    for i in range(len(layers_df)):
+        z_top, z_bot = depths[i], depths[i + 1]
+        s_type = str(layers_df.at[i, "Soil Type"]).strip()
+        bg_col = SOIL_COLORS.get(s_type, "#f2f4f4")
+        ax_load.axhspan(z_top, z_bot, facecolor=bg_col, alpha=0.35)
+        if z_bot - z_top >= 0.35:
+            ax_load.text(
+                max(float(P_node.item(0)) * 0.02, 5.0),
+                0.5 * (z_top + z_bot),
+                f"{s_type} (τ={t_mob_seg.item(i):.1f} kPa)",
+                va="center",
+                ha="left",
+                fontsize=8,
+                color="#2c3e50",
+                alpha=0.85,
+                fontname="Times New Roman",
+            )
+
+    line1 = ax_load.plot(P_node, depths, marker="^", markersize=7, linewidth=2.6, color="#8e44ad", label="Axial Load P(z) [kN]")
+    ax_load.set_xlabel("Axial Load Along Pile P(z) [kN]", color="#8e44ad", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_load.tick_params(axis="x", labelcolor="#8e44ad")
+    ax_load.set_ylabel("Depth z [m]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_load.set_ylim(depths[-1], 0.0)
+    ax_load.set_xlim(0.0, max(float(P_node.item(0)) * 1.15, 50.0))
+    ax_load.grid(True, linestyle="--", alpha=0.45)
+
+    ax_disp = ax_load.twiny()
+    line2 = ax_disp.plot(
+        w_total_node * 1000.0, depths, marker="o", markersize=6, linestyle="-.", linewidth=2.4, color="#1f497d", label="Total Settlement w(z) [mm]"
+    )
+    ax_disp.set_xlabel("Settlement Along Pile w(z) [mm]", color="#1f497d", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_disp.tick_params(axis="x", labelcolor="#1f497d")
+    ax_disp.set_xlim(0.0, max(float(w_total_node.item(0)) * 1000.0 * 1.15, 1.0))
+
+    lines = line1 + line2
+    labels = [l.get_label() for l in lines]
+    ax_load.legend(lines, labels, loc="lower right", frameon=True, facecolor="white", framealpha=0.9, fontsize=9.5)
+    ax_load.set_title(
+        f"Load Transfer & Settlement Distribution Along Pile (P0 = {p0_eval:,.1f} kN | w0 = {w0_tot_eval:.2f} mm)",
+        fontsize=11.5,
+        fontweight="bold",
+        fontname="Times New Roman",
+        pad=14,
+    )
+    plt.tight_layout()
+    st.pyplot(fig_comb)
+
+    st.markdown("---")
+    st.subheader("4. Direct Shear Curves (τ - Δx) & Current Layer Operating Points")
+    fig_ds, ax_ds = plt.subplots(figsize=(10.5, 5.2))
+    cmap = plt.get_cmap("tab10")
+
+    max_w_plot = max(
+        float(layers_df["Residual Disp w_res (mm)"].max()) * 1.4,
+        float(np.max(w_total_node) * 1000.0 * 1.1),
+        12.0,
+    )
+    w_grid_mm = np.linspace(0.0, max_w_plot, 250)
+
+    for i in range(len(layers_df)):
+        s_type = str(layers_df.at[i, "Soil Type"]).strip()
+        z_top, z_bot = depths[i], depths[i + 1]
+        t_p = float(t_peak_seg.item(i))
+        t_r = float(t_res_seg.item(i))
+        w_p = float(layers_df.at[i, "Peak Disp w_peak (mm)"]) / 1000.0
+        w_r = float(layers_df.at[i, "Residual Disp w_res (mm)"]) / 1000.0
+
+        tau_curve = [calc_shear_stress(wm / 1000.0, t_p, t_r, w_p, w_r)["tau"] for wm in w_grid_mm]
+        line_col = cmap(i % 10)
+        lbl = f"L{i+1}: {s_type} ({z_top:.2f}-{z_bot:.2f}m) | τ_mob={t_mob_seg.item(i):.1f} kPa"
+        ax_ds.plot(w_grid_mm, tau_curve, color=line_col, linewidth=2.0, label=lbl)
+
+        w_op_mm = 0.5 * (float(w_total_node.item(i)) + float(w_total_node.item(i + 1))) * 1000.0
+        t_op = float(t_mob_seg.item(i))
+        ax_ds.scatter([w_op_mm], [t_op], color="red", edgecolor="black", s=65, zorder=6)
+
+    ax_ds.scatter([], [], color="red", edgecolor="black", s=65, label="Current Operating Point (Layer Mid-Depth)")
+    ax_ds.set_xlabel("Interface Shear Displacement Δx [mm]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_ds.set_ylabel("Mobilized Shear Stress τ [kPa]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_ds.set_title("Direct Shear Stress-Displacement Curves by Soil Layer", fontsize=11.5, fontweight="bold", fontname="Times New Roman")
+    ax_ds.set_xlim(0.0, max_w_plot)
+    ax_ds.set_ylim(bottom=0.0)
+    ax_ds.grid(True, linestyle="--", alpha=0.45)
+    ax_ds.legend(bbox_to_anchor=(1.02, 1.0), loc="upper left", fontsize=8.5, frameon=True)
+    plt.tight_layout()
+    st.pyplot(fig_ds)
+
+    st.markdown("---")
+    st.subheader("5. Export Full Engineering Report to Excel (Print-Ready)")
+
+    excel_buffer = io.BytesIO()
+    with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
+        workbook = writer.book
+
+        summary_rows = (
+            ("Pile Material", pile_mat),
+            ("Elastic Modulus E (kPa)", f"{E:,.0f}"),
+            ("Pile Diameter D (m)", f"{D:.2f}"),
+            ("Pile Length L (m)", f"{depths[-1]:.2f}"),
+            ("Number of Soil Layers", f"{len(layers_df)}"),
+            ("Soil Profile Preset", soil_preset),
+            ("Evaluation Head Load P0 (kN)", f"{p0_eval:,.1f}"),
+            ("Total Head Settlement w0 (mm)", f"{w0_tot_eval:.2f}"),
+            ("Elastic Shortening (mm)", f"{w0_el_eval:.2f}"),
+            ("Friction/Base Settlement (mm)", f"{w0_fr_eval:.2f}"),
+            ("Base Load P_base (kN)", f"{float(P_node.item(-1)):,.1f}"),
+            ("Base Stress q_base (kPa)", f"{q_base:,.1f}"),
+            ("Max Friction Load q_base=0 (kN)", f"{F_fric_at_zero_base:,.1f}"),
+        )
+        summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
+        summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
+
+        export_layers_df = pd.DataFrame({
+            "Layer": range(1, len(layers_df) + 1),
+            "Soil Type": layers_df["Soil Type"],
+            "Thickness (m)": layers_df["Layer Thickness (m)"],
+            "Depth (m)": [f"{depths[i]:.2f} - {depths[i+1]:.2f}" for i in range(len(layers_df))],
+            "Total Disp (mm)": w_total_node[:-1] * 1000.0,
+            "Elastic Shortening (mm)": dw_elastic_seg * 1000.0,
+            "Friction Disp (mm)": w_fric_node[:-1] * 1000.0,
+            "Peak Shear (kPa)": t_peak_seg,
+            "Residual Shear (kPa)": t_res_seg,
+            "Mobilized Shear (kPa)": t_mob_seg,
+            "Layer Friction (kN)": F_fric_seg,
+            "Axial Load at Top (kN)": P_node[:-1],
