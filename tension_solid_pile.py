@@ -284,7 +284,19 @@ def run_tension_model_from_base(layers_df, E, D, gamma_pile, f_tension_opt, w_ba
         "w_elastic": w_elastic_node,
         "w_fric": w_fric_node,
         "T_node": T_node,
+        "t_peak": t_peak_seg,
+        "t_res": t_res_seg,
+        "t_mob": t_mob_seg,
+        "F_fric": F_fric_seg,
+        "cum_fric": cum_fric_seg,
+        "dw_el": dw_elastic_seg,
+        "W_seg": W_seg,
+        "state": state_seg,
+    }
+
+
 def plot_tension_pile_cross_section(layers_df, depths, D, T_node, t_mob_seg, state_seg, total_weight_kn):
+
     fig, ax = plt.subplots(figsize=(5.6, 6.2))
     max_depth = depths[-1]
     fallback_colors = ("#fdebd0", "#fad7a0", "#f5cba7", "#edbb99", "#e59866", "#d5dbdb")
