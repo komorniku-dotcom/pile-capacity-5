@@ -284,7 +284,28 @@ def run_pile_model_from_base(
         state_seg[i] = state
 
     w_fric_node = np.maximum(w_total_node - w_elastic_node, 0.0)
+    cum_fric_seg = np.cumsum(F_fric_seg)
+    q_base = float(P_node.item(-1)) / A
+
+    return {
+        "depths": depths,
+        "w_total": w_total_node,
+        "w_elastic": w_elastic_node,
+        "w_fric": w_fric_node,
+        "P_node": P_node,
+        "t_peak": t_peak_seg,
+        "t_res": t_res_seg,
+        "t_mob": t_mob_seg,
+        "F_fric": F_fric_seg,
+        "cum_fric": cum_fric_seg,
+        "dw_el": dw_elastic_seg,
+        "q_base": q_base,
+        "state": state_seg,
+    }
+
+
 def plot_pile_soil_cross_section(layers_df, depths, D, P_node, t_mob_seg, state_seg, q_base):
+
     fig, ax = plt.subplots(figsize=(5.6, 6.2))
     max_depth = depths[-1]
     fallback_colors = ("#fdebd0", "#fad7a0", "#f5cba7", "#edbb99", "#e59866", "#d5dbdb")
