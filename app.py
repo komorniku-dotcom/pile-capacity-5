@@ -193,8 +193,6 @@ def run_pile_model_partial_load(layers_df, E, D, target_P0):
         q_base,
         state_seg,
     )
-
-
 def find_max_friction_load_zero_base(layers_df, E, D):
     U = np.pi * D
     depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
@@ -214,7 +212,7 @@ def find_max_friction_load_zero_base(layers_df, E, D):
     for _ in range(60):
         mid_P = 0.5 * (low_P + high_P)
         res = run_pile_model_partial_load(layers_df, E, D, mid_P)
-        P_node_res = res[4]
+        P_node_res = res
         if float(P_node_res.item(-1)) <= 1e-3:
             low_P = mid_P
         else:
@@ -305,6 +303,147 @@ def plot_pile_soil_cross_section(layers_df, depths, D, P_node, t_mob_seg, state_
     max_depth = depths[-1]
     fallback_colors = ("#fdebd0", "#fad7a0", "#f5cba7", "#edbb99", "#e59866", "#d5dbdb")
 
+    for i in range(len(layers_df)):
+        z_top, z_bot = depths[i], depths[i + 1]
+        dz = z_bot - z_top
+        s_type = str(layers_df.at[i, "Soil Type"]).strip()
+        sig_h = layers_df.at[i, "Initial Pressuremeter σ'h (kPa)"]
+
+        color = SOIL_COLORS.get(s_type, fallback_colors[i % len(fallback_colors)])
+        for key, val in SOIL_COLORS.items():
+            if key.lower() in s_type.lower():
+                color = val
+                break
+
+        rect_soil = patches.Rectangle((-3.0, z_top), 6.0, dz, facecolor=color, edgecolor="white", linewidth=1.2, alpha=0.9)
+        ax.add_patch(rect_soil)
+
+        if dz >= 0.35:
+            z_mid = 0.5 * (z_top + z_bot)
+            ax.text(-2.85, z_mid, f"{s_type}\nσ'h = {sig_h:.0f} kPa", va="center", ha="left", fontsize=8.5, fontweight="bold", color="#2c3e50", fontname="Times New Roman")
+            ax.text(2.85, z_mid, f"τ = {t_mob_seg.item(i):.1f} kPa\n[{state_seg[i]}]", va="center", ha="right", fontsize=8, color="#1a5276", fontname="Times New Roman")
+
+    pile_half_w = 0.45
+    rect_pile = patches.Rectangle((-pile_half_w, 0.0), pile_half_w * 2, max_depth, facecolor="#7f8c8d", edgecolor="#2c3e50", linewidth=2, zorder=4)
+    ax.add_patch(rect_pile)
+
+    p_head_val = float(P_node.item(0))
+    ax.annotate(
+        f"P0 = {p_head_val:,.0f} kN",
+        xy=(0, 0),
+        xytext=(0, -max_depth * 0.12),
+        ha="center",
+        va="bottom",
+        fontsize=9.5,
+        fontweight="bold",
+        color="#c0392b",
+        fontname="Times New Roman",
+        arrowprops=dict(facecolor="#c0392b", edgecolor="#c0392b", width=2.5, headwidth=8),
+    )
+
+    ax.annotate(
+        f"P_base = {float(P_node.item(-1)):,.0f} kN (q = {q_base:,.0f} kPa)",
+        xy=(0, max_depth),
+        xytext=(0, max_depth + max_depth * 0.13),
+        ha="center",
+        va="top",
+        fontsize=8.5,
+        fontweight="bold",
+        color="#117864",
+        fontname="Times New Roman",
+        arrowprops=dict(facecolor="#117864", edgecolor="#117864", width=2, headwidth=7),
+    )
+
+    ax.set_xlim(-3.0, 3.0)
+    ax.set_ylim(max_depth + max_depth * 0.18, -max_depth * 0.18)
+    ax.set_xticks([])
+    ax.set_ylabel("Depth (m)", fontname="Times New Roman")
+    ax.set_title(f"Pile Cross-Section (D = {D}m, L = {max_depth:.2f}m)", fontsize=11, fontweight="bold", fontname="Times New Roman")
+
+    plt.tight_layout()
+    return fig
+
+
+def sync_depths_and_thickness(df, source="thickness"):
+    df = df.copy().reset_index(drop=True)
+    if len(df) == 0:
+        return df
+    th = pd.to_numeric(df["Layer Thickness (m)"], errors="coerce").fillna(1.0).clip(lower=0.05)
+    df["Layer Thickness (m)"] = th.round(3)
+    df["Bottom Depth (m)"] = th.cumsum().round(3)
+    return df
+
+
+def build_preset_df(preset_name, f_peak, f_res):
+    cols = (
+        "Layer Thickness (m)",
+        "Bottom Depth (m)",
+        "Soil Type",
+        "Initial Pressuremeter σ'h (kPa)",
+        "Peak Friction δ_peak (°)",
+        "Peak Disp w_peak (mm)",
+        "Residual Friction δ_res (°)",
+        "Residual Disp w_res (mm)",
+    )
+    if preset_name == "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)":
+        rows = (
+            (1.0, 1.0, "Fill", 40.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
+            (1.0, 2.0, "Fill", 45.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
+            (1.0, 3.0, "Silt", 55.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
+            (1.0, 4.0, "Silt", 65.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
+            (1.0, 5.0, "Marl", 85.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
+            (1.0, 6.0, "Marl", 95.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
+            (1.0, 7.0, "Clay", 105.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 10.0),
+            (1.0, 8.0, "Dense Sand", 130.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
+            (1.0, 9.0, "Dense Sand", 145.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
+            (1.0, 10.0, "Dense Sand", 160.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
+        )
+        return pd.DataFrame.from_records(rows, columns=cols)
+
+    params = {
+        "Dense Sand": (80.0, 10.0, 35.8, 2.0, 30.1, 6.0),
+        "Loose Sand": (50.0, 5.0, 28.0, 3.5, 26.5, 8.0),
+        "Marl": (75.0, 8.0, 29.0, 3.0, 22.0, 9.0),
+        "Silt": (55.0, 6.0, 27.0, 3.5, 23.0, 8.5),
+        "Clay": (60.0, 5.0, 24.0, 3.0, 16.0, 10.0),
+    }
+    s0, ds, dp, wp, dr, wr = params.get(preset_name)
+    rows = tuple(
+        (1.0, float(i + 1), preset_name, s0 + i * ds, round(dp * f_peak, 1), wp, round(dr * f_res, 1), wr)
+        for i in range(10)
+    )
+    return pd.DataFrame.from_records(rows, columns=cols)
+
+
+st.sidebar.header("1. Pile Properties & Soil Preset")
+pile_mat = st.sidebar.selectbox("Pile Material", ("Concrete", "Steel", "HDPE Plastic", "Wood"))
+e_map = {"Concrete": 30000000, "Steel": 210000000, "HDPE Plastic": 1500000, "Wood": 11000000}
+default_E = e_map.get(pile_mat)
+E = st.sidebar.number_input("Elastic Modulus E (kPa)", value=default_E, step=1000000)
+D = st.sidebar.number_input("Pile Diameter D (m)", min_value=0.2, max_value=3.0, value=0.6, step=0.05)
+
+soil_preset = st.sidebar.selectbox(
+    "Soil Profile Preset",
+    ("Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)", "Dense Sand", "Loose Sand", "Clay", "Marl", "Silt"),
+)
+
+f_map = {"Concrete": (1.0, 1.0), "Steel": (0.67, 0.76), "HDPE Plastic": (0.45, 0.55), "Wood": (0.85, 0.85)}
+f_peak, f_res = f_map.get(pile_mat)
+
+preset_key = f"{pile_mat}_{soil_preset}"
+if "sc_layers_df" not in st.session_state or st.session_state.get("sc_preset_key") != preset_key:
+    st.session_state["sc_layers_df"] = build_preset_df(soil_preset, f_peak, f_res)
+    st.session_state["sc_preset_key"] = preset_key
+
+total_L_display = float(st.session_state["sc_layers_df"]["Bottom Depth (m)"].iloc[-1]) if len(st.session_state["sc_layers_df"]) > 0 else 0.0
+st.sidebar.metric("Total Pile Length L (from layers)", f"{total_L_display:.2f} m", f"{len(st.session_state['sc_layers_df'])} Layers")
+
+st.sidebar.markdown("---")
+st.sidebar.header("2. Load Range & Base Resistance")
+P_max_user = st.sidebar.number_input("Max Load for Curve P_max (kN):", min_value=100.0, max_value=50000.0, value=5000.0, step=100.0)
+
+base_model_type = st.sidebar.radio(
+    "Base Resistance Model:",
 def find_max_friction_load_zero_base(layers_df, E, D):
     U = np.pi * D
     depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
@@ -557,4 +696,3 @@ if len(layers_df) > 0:
                 "P_kN": Pn_s,
             })
 
-        st.session_state["sim_10_df"] = pd.DataFrame(sim_records)
