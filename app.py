@@ -967,3 +967,4 @@ if len(layers_df) > 0:
             "Mobilized Shear (kPa)": t_mob_seg,
             "Layer Friction (kN)": F_fric_seg,
             "Axial Load at Top (kN)": P_node[:-1],
+ 
