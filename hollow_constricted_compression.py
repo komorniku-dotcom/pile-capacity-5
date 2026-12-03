@@ -1273,3 +1273,41 @@ if len(layers_df) > 0:
             ws_p10.set_column("A:F", 22)
 
         ws_charts = workbook.add_worksheet("Engineering Charts")
+        ws_charts.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+        ws_charts.write(1, 0, "Constricted Hollow Pile Graphical Output", title_fmt)
+        ws_charts.set_landscape()
+        ws_charts.fit_to_pages(1, 5)
+
+        chart_list = [
+            (fig_soil, "A4", 0.62),
+            (fig_ls, "J4", 0.62),
+            (fig_comb, "A30", 0.62),
+            (fig_ds, "A56", 0.62),
+        ]
+        if fig_10_for_excel is not None:
+            chart_list.append((fig_10_for_excel, "A82", 0.62))
+        if fig_10w_for_excel is not None:
+            chart_list.append((fig_10w_for_excel, "A108", 0.62))
+        if fig_10s_for_excel is not None:
+            chart_list.append((fig_10s_for_excel, "J108", 0.62))
+
+        for idx_c, (fig_obj, cell_pos, scale_val) in enumerate(chart_list):
+            img_buf = io.BytesIO()
+            fig_obj.savefig(img_buf, format="png", dpi=180, bbox_inches="tight")
+            img_buf.seek(0)
+            ws_charts.insert_image(
+                cell_pos,
+                f"chart_hcc_{idx_c}.png",
+                {
+                    "image_data": img_buf,
+                    "x_scale": scale_val,
+                    "y_scale": scale_val,
+                },
+            )
+
+    st.download_button(
+        label="Download Full Constricted Pile Excel Report (.xlsx)",
+        data=excel_buffer.getvalue(),
+        file_name=f"Hollow_Constricted_Pile_D{D_out}_L{L_pile:.1f}m.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
