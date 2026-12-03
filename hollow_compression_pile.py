@@ -913,7 +913,9 @@ if len(layers_df) > 0:
         ax_10.set_ylim(max_y_10, 0)
 
         ax_10.set_ylim(max_y_10, 0)
-        ax_10.set_xlim(0, max(float(sim_h10_df["Achieved Load P0 (kN)"].max()) * 1.15, 200.0))
+        max_x_field = float(clean_field["Measured Head Load P0 (kN)"].max()) if len(clean_field) > 0 else 0.0
+        ax_10.set_xlim(0, max(float(sim_h10_df["Achieved Load P0 (kN)"].max()) * 1.15, max_x_field * 1.1, 200.0))
+
         ax_10.set_xlabel("Pile Head Load P0 (kN)", fontsize=11, fontweight="bold", fontname="Times New Roman")
         ax_10.set_ylabel("Pile Head Settlement w0 (mm)", fontsize=11, fontweight="bold", fontname="Times New Roman")
         ax_10.set_title("10-Step Simulated Hollow Pile Load Test vs. Field Data", fontsize=12.5, fontweight="bold", fontname="Times New Roman")
