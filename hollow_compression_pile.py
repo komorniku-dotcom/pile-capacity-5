@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="Pile Geomechanical Model - Hollow Compression Pile", layout="wide")
+st.set_page_config(page_title="Pile Geomechanical Model - Hollow Compression", layout="wide")
 
 plt.rcParams["font.family"] = "serif"
 plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
@@ -13,24 +13,31 @@ plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
 st.markdown(
     """
     <style>
-    h1, h2, h3, .stSubheader, .prof-header {
+    html, body, [class*="css"], .stApp, h1, h2, h3, h4, p, label, button, input, select, textarea, .stSubheader, .prof-header, .sub-title {
         font-family: 'Times New Roman', Times, serif !important;
     }
     .prof-header {
         color: #2e86c1;
-        font-size: 32px;
+        font-size: 26px;
         font-weight: bold;
         text-align: center;
-        margin-bottom: 6px;
-        letter-spacing: 0.5px;
+        line-height: 1.15;
+        margin-bottom: 2px;
+    }
+    .sub-title {
+        color: #1f497d;
+        font-size: 20px;
+        font-weight: bold;
+        text-align: center;
+        line-height: 1.2;
+        margin-bottom: 8px;
     }
     </style>
     <div class="prof-header">Prof. Uri Komornik</div>
+    <div class="sub-title">Pile Geomechanical Model — Hollow Compression Pile &amp; Soil Plug</div>
     """,
     unsafe_allow_html=True,
 )
-
-st.title("Pile Geomechanical Model (Hollow Pile - Compression) - Soil Plug & Load Test")
 st.markdown("---")
 
 SOIL_COLORS = {
@@ -66,11 +73,34 @@ def get_hollow_geometry(D_out, t_wall):
     return D_in, A_gross, A_inner, A_wall, U_out, U_in
 
 
+def slice_layers_to_pile_length(raw_layers_df, L_pile):
+    rows = []
+    z_prev = 0.0
+    for i in range(len(raw_layers_df)):
+        row = raw_layers_df.iloc[i].to_dict()
+        z_bot = float(row["Bottom Depth (m)"])
+        if z_prev >= L_pile - 1e-6:
+            break
+        if z_bot > L_pile + 1e-6:
+            row["Bottom Depth (m)"] = round(L_pile, 3)
+            row["Layer Thickness (m)"] = round(L_pile - z_prev, 3)
+            rows.append(row)
+            z_prev = L_pile
+            break
+        row["Layer Thickness (m)"] = round(z_bot - z_prev, 3)
+        rows.append(row)
+        z_prev = z_bot
+
+    if len(rows) > 0 and z_prev < L_pile - 1e-6:
+        ext_row = rows[-1].copy()
+        ext_row["Layer Thickness (m)"] = round(L_pile - z_prev, 3)
+        ext_row["Bottom Depth (m)"] = round(L_pile, 3)
+        rows.append(ext_row)
+
+    return pd.DataFrame(rows).reset_index(drop=True)
+
+
 def run_hollow_compression_partial(layers_df, E, D_out, t_wall, end_mode, H_plug, q_ult, k_base, target_P0):
-    """
-    Solves partial compression load (P_base = 0, w_base = 0) from head downwards
-    using annular wall cross-section A_wall and external + internal plug friction.
-    """
     D_in, A_gross, A_inner, A_wall, U_out, U_in = get_hollow_geometry(D_out, t_wall)
     depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
     L_total = depths[-1]
@@ -142,7 +172,6 @@ def run_hollow_compression_partial(layers_df, E, D_out, t_wall, end_mode, H_plug
 
     w_total_node[0] = 0.5 * (low_w + high_w)
     P_node[0] = target_P0
-
     for idx in range(n_s):
         z_top, z_bot = depths[idx], depths[idx + 1]
         dz_s = max(z_bot - z_top, 0.01)
@@ -245,10 +274,6 @@ def find_max_load_at_zero_base_disp(layers_df, E, D_out, t_wall, end_mode, H_plu
 
 
 def run_hollow_compression_from_base(layers_df, E, D_out, t_wall, end_mode, H_plug, q_ult, k_base, w_base_m):
-    """
-    Solves full hollow pile compression from base upwards for a prescribed w_base_m > 0.
-    Physical plugging check: compares Unplugged (ring bearing + internal plug shear) vs Plugged (gross bearing).
-    """
     D_in, A_gross, A_inner, A_wall, U_out, U_in = get_hollow_geometry(D_out, t_wall)
     num_layers = len(layers_df)
     depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
@@ -281,10 +306,8 @@ def run_hollow_compression_from_base(layers_df, E, D_out, t_wall, end_mode, H_pl
         plug_status = "Unplugged (Annular Wall Bearing Only)"
         include_inner_friction = False
     else:
-        # Open-Ended with Soil Plug: compare Unplugged (ring + plug friction) vs Plugged (full gross bearing)
         P_ring = A_wall * q_mob
         P_gross = A_gross * q_mob
-                # Calculate maximum available plug resistance along H_plug
         F_plug_avail = 0.0
         for i in range(num_layers - 1, -1, -1):
             z_top, z_bot = depths[i], depths[i + 1]
@@ -308,7 +331,6 @@ def run_hollow_compression_from_base(layers_df, E, D_out, t_wall, end_mode, H_pl
             include_inner_friction = True
 
     P_node[num_layers] = P_base
-
     for i in range(num_layers - 1, -1, -1):
         z_top, z_bot = depths[i], depths[i + 1]
         dz = max(z_bot - z_top, 0.01)
@@ -365,17 +387,20 @@ def run_hollow_compression_from_base(layers_df, E, D_out, t_wall, end_mode, H_pl
         P_base,
         plug_status,
     )
-def plot_hollow_pile_cross_section(layers_df, depths, D_out, t_wall, end_mode, H_plug, P_node, t_mob_seg, state_seg):
+
+
+def plot_hollow_pile_cross_section(full_soil_df, pile_length_m, D_out, t_wall, end_mode, H_plug, P_node, t_mob_seg, state_seg):
     fig, ax = plt.subplots(figsize=(5.6, 6.2))
-    max_depth = depths[-1]
+    soil_depths = [0.0] + full_soil_df["Bottom Depth (m)"].tolist()
+    max_plot_depth = max(soil_depths[-1], pile_length_m)
     D_in = max(D_out - 2.0 * t_wall, 0.0)
     fallback_colors = ("#fdebd0", "#fad7a0", "#f5cba7", "#edbb99", "#e59866", "#d5dbdb")
 
-    for i in range(len(layers_df)):
-        z_top, z_bot = depths[i], depths[i + 1]
+    for i in range(len(full_soil_df)):
+        z_top, z_bot = soil_depths[i], soil_depths[i + 1]
         dz = z_bot - z_top
-        s_type = str(layers_df.at[i, "Soil Type"]).strip()
-        sig_h = layers_df.at[i, "Initial Pressuremeter σ'h (kPa)"]
+        s_type = str(full_soil_df.at[i, "Soil Type"]).strip()
+        sig_h = full_soil_df.at[i, "Initial Pressuremeter σ'h (kPa)"]
 
         color = SOIL_COLORS.get(s_type, fallback_colors[i % len(fallback_colors)])
         for key, val in SOIL_COLORS.items():
@@ -386,32 +411,78 @@ def plot_hollow_pile_cross_section(layers_df, depths, D_out, t_wall, end_mode, H
         rect_soil = patches.Rectangle((-3.0, z_top), 6.0, dz, facecolor=color, edgecolor="white", linewidth=1.2, alpha=0.9)
         ax.add_patch(rect_soil)
 
-        z_mid = 0.5 * (z_top + z_bot)
-        ax.text(-2.85, z_mid, f"{s_type}\nσ'h = {sig_h:.0f} kPa", va="center", ha="left", fontsize=8.5, fontweight="bold", color="#2c3e50")
-        ax.text(2.85, z_mid, f"τ = {t_mob_seg.item(i):.1f} kPa\n[{state_seg[i]}]", va="center", ha="right", fontsize=8, color="#1a5276")
+        if dz >= 0.35:
+            z_mid = 0.5 * (z_top + z_bot)
+            ax.text(
+                -2.85,
+                z_mid,
+                f"{s_type}\nσ'h = {sig_h:.0f} kPa",
+                va="center",
+                ha="left",
+                fontsize=8.5,
+                fontweight="bold",
+                color="#2c3e50",
+                fontname="Times New Roman",
+            )
+            if z_top < pile_length_m - 1e-4:
+                seg_idx = min(i, len(t_mob_seg) - 1)
+                ax.text(
+                    2.85,
+                    z_mid,
+                    f"τ = {t_mob_seg.item(seg_idx):.1f} kPa\n[{state_seg[seg_idx]}]",
+                    va="center",
+                    ha="right",
+                    fontsize=8,
+                    color="#1a5276",
+                    fontname="Times New Roman",
+                )
+            else:
+                ax.text(
+                    2.85,
+                    z_mid,
+                    "[Below Pile Toe]",
+                    va="center",
+                    ha="right",
+                    fontsize=8,
+                    color="#7f8c8d",
+                    fontname="Times New Roman",
+                )
 
     outer_half_w = 0.52
     wall_vis_w = max(0.08, outer_half_w * (2.0 * t_wall / max(D_out, 0.1)))
     inner_half_w = max(outer_half_w - wall_vis_w, 0.12)
 
-    rect_void = patches.Rectangle((-inner_half_w, 0.0), inner_half_w * 2, max_depth, facecolor="white", edgecolor="none", zorder=4)
+    rect_void = patches.Rectangle((-inner_half_w, 0.0), inner_half_w * 2, pile_length_m, facecolor="white", edgecolor="none", zorder=4)
     ax.add_patch(rect_void)
 
     if end_mode == "Open-Ended (Soil Plug)" and H_plug > 0:
-        z_plug_top = max(max_depth - H_plug, 0.0)
+        z_plug_top = max(pile_length_m - H_plug, 0.0)
         rect_plug = patches.Rectangle(
-            (-inner_half_w, z_plug_top), inner_half_w * 2, max_depth - z_plug_top, facecolor="#a6acaf", alpha=0.75, zorder=5
+            (-inner_half_w, z_plug_top), inner_half_w * 2, pile_length_m - z_plug_top, facecolor="#a6acaf", alpha=0.75, zorder=5
         )
         ax.add_patch(rect_plug)
-        ax.text(0, z_plug_top + 0.5 * (max_depth - z_plug_top), f"Soil Plug\nH={H_plug:.1f}m", ha="center", va="center", fontsize=7.5, fontweight="bold", color="#1b2631", zorder=7)
+        ax.text(
+            0,
+            z_plug_top + 0.5 * (pile_length_m - z_plug_top),
+            f"Soil Plug\nH={H_plug:.1f}m",
+            ha="center",
+            va="center",
+            fontsize=7.5,
+            fontweight="bold",
+            color="#1b2631",
+            fontname="Times New Roman",
+            zorder=7,
+        )
 
-    rect_left = patches.Rectangle((-outer_half_w, 0.0), wall_vis_w, max_depth, facecolor="#566573", edgecolor="#1c2833", linewidth=1.5, zorder=6)
-    rect_right = patches.Rectangle((inner_half_w, 0.0), wall_vis_w, max_depth, facecolor="#566573", edgecolor="#1c2833", linewidth=1.5, zorder=6)
+    rect_left = patches.Rectangle((-outer_half_w, 0.0), wall_vis_w, pile_length_m, facecolor="#566573", edgecolor="#1c2833", linewidth=1.5, zorder=6)
+    rect_right = patches.Rectangle((inner_half_w, 0.0), wall_vis_w, pile_length_m, facecolor="#566573", edgecolor="#1c2833", linewidth=1.5, zorder=6)
     ax.add_patch(rect_left)
     ax.add_patch(rect_right)
 
     if end_mode == "Closed-Ended (Sealed Toe)":
-        rect_cap = patches.Rectangle((-outer_half_w, max_depth - max_depth * 0.025), outer_half_w * 2, max_depth * 0.025, facecolor="#2c3e50", zorder=7)
+        rect_cap = patches.Rectangle(
+            (-outer_half_w, pile_length_m - pile_length_m * 0.025), outer_half_w * 2, pile_length_m * 0.025, facecolor="#2c3e50", zorder=7
+        )
         ax.add_patch(rect_cap)
 
     p_head_val = float(P_node.item(0))
@@ -420,38 +491,57 @@ def plot_hollow_pile_cross_section(layers_df, depths, D_out, t_wall, end_mode, H
     ax.annotate(
         f"P0 = {p_head_val:,.0f} kN ↓",
         xy=(0, 0.0),
-        xytext=(0, -max_depth * 0.14),
+        xytext=(0, -max_plot_depth * 0.14),
         ha="center",
         va="bottom",
         fontsize=9.5,
         fontweight="bold",
         color="#c0392b",
+        fontname="Times New Roman",
         arrowprops=dict(facecolor="#c0392b", edgecolor="#c0392b", width=2.5, headwidth=8),
     )
 
     ax.annotate(
         f"P_base = {p_base_val:,.0f} kN ↑",
-        xy=(0, max_depth),
-        xytext=(0, max_depth + max_depth * 0.14),
+        xy=(0, pile_length_m),
+        xytext=(0, pile_length_m + max_plot_depth * 0.12),
         ha="center",
         va="top",
         fontsize=9.5,
         fontweight="bold",
         color="#117864",
+        fontname="Times New Roman",
+        bbox=dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="none", alpha=0.8),
         arrowprops=dict(facecolor="#117864", edgecolor="#117864", width=2.5, headwidth=8),
+        zorder=8,
     )
 
     ax.set_xlim(-3.0, 3.0)
-    ax.set_ylim(max_depth + max_depth * 0.18, -max_depth * 0.18)
+    ax.set_ylim(max_plot_depth + max_plot_depth * 0.18, -max_plot_depth * 0.18)
     ax.set_xticks([])
     ax.set_ylabel("Depth (m)", fontname="Times New Roman")
-    ax.set_title(f"Hollow Pile (D_out={D_out}m, D_in={D_in:.2f}m, t={t_wall*1000:.0f}mm)", fontsize=10.5, fontweight="bold", fontname="Times New Roman")
+    ax.set_title(
+        f"Hollow Pile (D_out={D_out}m, D_in={D_in:.2f}m, t={t_wall*1000:.0f}mm, L={pile_length_m:.2f}m)",
+        fontsize=10.2,
+        fontweight="bold",
+        fontname="Times New Roman",
+    )
 
     plt.tight_layout()
     return fig
+def sync_depths_and_thickness(df):
+    df = df.copy().reset_index(drop=True)
+    if len(df) == 0:
+        return df
+    th = pd.to_numeric(df["Layer Thickness (m)"], errors="coerce").fillna(1.0).clip(lower=0.05)
+    df["Layer Thickness (m)"] = th.round(3)
+    df["Bottom Depth (m)"] = th.cumsum().round(3)
+    return df
+
 
 def build_preset_df(preset_name, f_peak, f_res):
     cols = (
+        "Layer Thickness (m)",
         "Bottom Depth (m)",
         "Soil Type",
         "Initial Pressuremeter σ'h (kPa)",
@@ -462,16 +552,16 @@ def build_preset_df(preset_name, f_peak, f_res):
     )
     if preset_name == "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)":
         rows = (
-            (1.0, "Fill", 40.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
-            (2.0, "Fill", 45.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
-            (3.0, "Silt", 55.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
-            (4.0, "Silt", 65.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
-            (5.0, "Marl", 85.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
-            (6.0, "Marl", 95.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
-            (7.0, "Clay", 105.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 10.0),
-            (8.0, "Dense Sand", 130.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
-            (9.0, "Dense Sand", 145.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
-            (10.0, "Dense Sand", 160.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
+            (1.0, 1.0, "Fill", 40.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
+            (1.0, 2.0, "Fill", 45.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
+            (1.0, 3.0, "Silt", 55.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
+            (1.0, 4.0, "Silt", 65.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
+            (1.0, 5.0, "Marl", 85.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
+            (1.0, 6.0, "Marl", 95.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
+            (1.0, 7.0, "Clay", 105.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 10.0),
+            (1.0, 8.0, "Dense Sand", 130.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
+            (1.0, 9.0, "Dense Sand", 145.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
+            (1.0, 10.0, "Dense Sand", 160.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
         )
         return pd.DataFrame.from_records(rows, columns=cols)
 
@@ -484,7 +574,7 @@ def build_preset_df(preset_name, f_peak, f_res):
     }
     s0, ds, dp, wp, dr, wr = params.get(preset_name)
     rows = tuple(
-        (float(i + 1), preset_name, s0 + i * ds, round(dp * f_peak, 1), wp, round(dr * f_res, 1), wr)
+        (1.0, float(i + 1), preset_name, s0 + i * ds, round(dp * f_peak, 1), wp, round(dr * f_res, 1), wr)
         for i in range(10)
     )
     return pd.DataFrame.from_records(rows, columns=cols)
@@ -529,8 +619,11 @@ soil_preset = st.sidebar.selectbox(
     "Soil Profile Preset",
     ("Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)", "Dense Sand", "Loose Sand", "Clay", "Marl", "Silt"),
 )
-default_layers = build_preset_df(soil_preset, f_peak, f_res)
-default_layers["Bottom Depth (m)"] = (default_layers["Bottom Depth (m)"] * (L_pile / 10.0)).round(2)
+
+preset_key = f"{pile_mat}_{soil_preset}"
+if "hc_layers_df" not in st.session_state or st.session_state.get("hc_preset_key") != preset_key:
+    st.session_state["hc_layers_df"] = build_preset_df(soil_preset, f_peak, f_res)
+    st.session_state["hc_preset_key"] = preset_key
 
 st.sidebar.markdown("---")
 st.sidebar.header("3. Base Bearing & Load Range")
@@ -538,16 +631,73 @@ q_ult = st.sidebar.number_input("Ultimate End Bearing q_ult (kPa)", min_value=10
 k_base = st.sidebar.number_input("Base Stiffness k_base (kPa/m)", min_value=1000.0, max_value=2000000.0, value=250000.0, step=10000.0)
 P_max_user = st.sidebar.number_input("Max Head Load P_max (kN):", min_value=100.0, max_value=50000.0, value=4000.0, step=100.0)
 
-st.subheader("1. Soil Layers Input Table (Editable)")
+st.subheader("1. Soil Profile & Layer Thickness Table (Editable)")
+
+btn_c1, btn_c2, btn_c3, _ = st.columns([1.1, 1.2, 1.1, 2.6])
+with btn_c1:
+    if st.button("+ Add Soil Layer", use_container_width=True):
+        cur_df = st.session_state["hc_layers_df"].copy()
+        if len(cur_df) > 0:
+            last_row = cur_df.iloc[-1].to_dict()
+            last_row["Layer Thickness (m)"] = 1.0
+            last_row["Bottom Depth (m)"] = round(float(last_row["Bottom Depth (m)"]) + 1.0, 3)
+        else:
+            last_row = {
+                "Layer Thickness (m)": 1.0,
+                "Bottom Depth (m)": 1.0,
+                "Soil Type": "Dense Sand",
+                "Initial Pressuremeter σ'h (kPa)": 100.0,
+                "Peak Friction δ_peak (°)": round(35.8 * f_peak, 1),
+                "Peak Disp w_peak (mm)": 2.0,
+                "Residual Friction δ_res (°)": round(30.1 * f_res, 1),
+                "Residual Disp w_res (mm)": 6.0,
+            }
+        st.session_state["hc_layers_df"] = pd.concat([cur_df, pd.DataFrame([last_row])], ignore_index=True)
+        st.rerun()
+
+with btn_c2:
+    if st.button("- Remove Last Layer", use_container_width=True):
+        cur_df = st.session_state["hc_layers_df"].copy()
+        if len(cur_df) > 1:
+            st.session_state["hc_layers_df"] = cur_df.iloc[:-1].reset_index(drop=True)
+            st.rerun()
+
+with btn_c3:
+    if st.button("Reset Preset Profile", use_container_width=True):
+        st.session_state["hc_layers_df"] = build_preset_df(soil_preset, f_peak, f_res)
+        st.rerun()
+
+st.caption(f"Operator-set Pile Length L = {L_pile:.2f} m. Edit Layer Thickness (m) to update Bottom Depth (m) automatically.")
+
 edited_df = st.data_editor(
-    default_layers,
+    st.session_state["hc_layers_df"],
     num_rows="dynamic",
     use_container_width=True,
     hide_index=True,
+    key="hc_soil_editor",
     column_config={
-        "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True)
+        "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
+        "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
+        "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
     },
 )
+
+if len(edited_df) > 0:
+    cleaned_edit = edited_df.copy()
+    cleaned_edit["Layer Thickness (m)"] = pd.to_numeric(cleaned_edit["Layer Thickness (m)"], errors="coerce").fillna(1.0)
+    cleaned_edit["Soil Type"] = cleaned_edit["Soil Type"].fillna("Dense Sand")
+    cleaned_edit["Initial Pressuremeter σ'h (kPa)"] = pd.to_numeric(cleaned_edit["Initial Pressuremeter σ'h (kPa)"], errors="coerce").fillna(100.0)
+    cleaned_edit["Peak Friction δ_peak (°)"] = pd.to_numeric(cleaned_edit["Peak Friction δ_peak (°)"], errors="coerce").fillna(30.0)
+    cleaned_edit["Peak Disp w_peak (mm)"] = pd.to_numeric(cleaned_edit["Peak Disp w_peak (mm)"], errors="coerce").fillna(3.0)
+    cleaned_edit["Residual Friction δ_res (°)"] = pd.to_numeric(cleaned_edit["Residual Friction δ_res (°)"], errors="coerce").fillna(25.0)
+    cleaned_edit["Residual Disp w_res (mm)"] = pd.to_numeric(cleaned_edit["Residual Disp w_res (mm)"], errors="coerce").fillna(8.0)
+    synced_df = sync_depths_and_thickness(cleaned_edit)
+    if not synced_df.equals(st.session_state["hc_layers_df"]):
+        st.session_state["hc_layers_df"] = synced_df
+        st.rerun()
+
+full_soil_df = st.session_state["hc_layers_df"].copy().reset_index(drop=True)
+layers_df = slice_layers_to_pile_length(full_soil_df, L_pile)
 
 with st.expander("Optional: Field Compression Load Test Data for Comparison on Graph"):
     field_rows = ((0.0, 0.0), (500.0, 1.5), (1000.0, 4.2), (1500.0, 9.5), (2000.0, 19.0))
@@ -557,13 +707,6 @@ with st.expander("Optional: Field Compression Load Test Data for Comparison on G
         use_container_width=True,
         hide_index=True,
     )
-
-layers_df = (
-    edited_df.dropna(subset=["Bottom Depth (m)", "Initial Pressuremeter σ'h (kPa)"])
-    .sort_values(by="Bottom Depth (m)")
-    .reset_index(drop=True)
-)
-
 if len(layers_df) > 0:
     P_threshold_zero_toe = find_max_load_at_zero_base_disp(layers_df, E, D_out, t_wall, end_mode, H_plug, q_ult, k_base)
     P0_list, w0_tot_list, w0_el_list, w0_fr_list, Pbase_list, cum_fric_list = [], [], [], [], [], []
@@ -596,7 +739,6 @@ if len(layers_df) > 0:
         cum_fric_list.append(float(res_b[10].item(-1)))
         if p_curr >= P_max_user and wb > 0.01:
             break
-
 
     st.markdown("---")
     st.subheader("2. Interactive Hollow Pile Evaluation & Plugging Analysis")
@@ -668,7 +810,7 @@ if len(layers_df) > 0:
     m4.metric("Ultimate Capacity P_ult", f"{peak_capacity:,.1f} kN", f"w_base=0 limit: {P_threshold_zero_toe:,.0f} kN")
 
     if target_P0 > p0_eval + 5.0:
-        st.error(f"כשל בלחיצה: העומס המבוקש ({target_P0:,.0f} kN) עובר את תסבולת הכלונס החלול ({peak_capacity:,.1f} kN).")
+        st.error(f"Geotechnical Compression Failure: Requested load ({target_P0:,.0f} kN) exceeds hollow pile capacity ({peak_capacity:,.1f} kN).")
 
     st.info(
         f"Plug Status: **{plug_status_eval}** | Elastic Wall Shortening = {w0_el_eval:.2f} mm | Soil/Base Settlement = {w0_fr_eval:.2f} mm"
@@ -676,7 +818,7 @@ if len(layers_df) > 0:
 
     c_vis, c_curve = st.columns([1.0, 1.45])
     with c_vis:
-        fig_soil = plot_hollow_pile_cross_section(layers_df, depths, D_out, t_wall, end_mode, H_plug, P_node, t_mob_seg, state_seg)
+        fig_soil = plot_hollow_pile_cross_section(full_soil_df, L_pile, D_out, t_wall, end_mode, H_plug, P_node, t_mob_seg, state_seg)
         st.pyplot(fig_soil)
 
     with c_curve:
@@ -778,299 +920,21 @@ if len(layers_df) > 0:
         st.session_state["sim_h10_profiles"] = step_profiles
 
         sim_h10_df = st.session_state["sim_h10_df"]
-        c_tbl10, c_plt10 = st.columns([1.2, 1.2])
-        with c_tbl10:
-            st.dataframe(sim_h10_df, use_container_width=True, hide_index=True)
+        st.dataframe(sim_h10_df, use_container_width=True, hide_index=True)
 
-        with c_plt10:
-            fig_10, ax_10 = plt.subplots(figsize=(6.2, 4.5))
-            ax_10.plot(P0_list, w0_tot_list, color="#aeb6bf", linestyle="--", linewidth=1.5, label="Continuous Model Curve")
+        fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.2))
+        ax_10.plot(P0_list, w0_tot_list, color="#7f8c8d", linestyle="--", linewidth=1.8, label="Theoretical Model Envelope (Continuous)")
+        ax_10.plot(
+            sim_h10_df["Achieved Load P0 (kN)"],
+            sim_h10_df["Head Settlement w0 (mm)"],
+            "s-",
+            color="#d35400",
+            linewidth=2.5,
+            markersize=8,
+            label="10-Step Simulated Test",
+        )
+        if len(clean_field) > 0:
             ax_10.plot(
-                sim_h10_df["Achieved Load P0 (kN)"],
-                sim_h10_df["Head Settlement w0 (mm)"],
-                "s-",
-                color="#d35400",
-                linewidth=2.2,
-                markersize=7,
-                label="10-Step Simulated Test",
-            )
-            ax_10.set_xlabel("Pile Head Load P0 (kN)", fontname="Times New Roman")
-            ax_10.set_ylabel("Pile Head Settlement w0 (mm)", fontname="Times New Roman")
-            ax_10.set_title("10-Step Simulated Hollow Pile Load Test", fontname="Times New Roman", fontweight="bold")
-            ax_10.grid(True, linestyle="--", alpha=0.5)
-            ax_10.legend(fontsize=8.5)
-            plt.tight_layout()
-            st.pyplot(fig_10)
-            fig_10_for_excel = fig_10
-        if len(step_profiles) > 0:
-            st.markdown("#### Depth Profiles Across Pre-Failure Load Steps (Including Pile Toe)")
-            col_10w, col_10s = st.columns(2)
-            cmap_steps = plt.get_cmap("viridis", len(step_profiles))
-
-            with col_10w:
-                fig_10w, ax_10w = plt.subplots(figsize=(6.2, 5.2))
-                for idx_p, prof in enumerate(step_profiles):
-                    ax_10w.plot(
-                        prof["w_mm"],
-                        prof["depths"],
-                        marker="o",
-                        markersize=4.5,
-                        linewidth=1.8,
-                        color=cmap_steps(idx_p),
-                        label=f"Step {prof['step']}: P0={prof['P0']:.0f} kN",
-                    )
-                ax_10w.invert_yaxis()
-                ax_10w.set_xlabel("Axial Displacement w(z) [mm]", fontweight="bold", fontname="Times New Roman")
-                ax_10w.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
-                ax_10w.set_title("Displacement Along Hollow Pile & Toe", fontweight="bold", fontname="Times New Roman")
-                ax_10w.grid(True, linestyle="--", alpha=0.5)
-                ax_10w.legend(fontsize=7.5, loc="lower right")
-                plt.tight_layout()
-                st.pyplot(fig_10w)
-                fig_10w_for_excel = fig_10w
-
-            with col_10s:
-                fig_10s, ax_10s = plt.subplots(figsize=(6.2, 5.2))
-                for idx_p, prof in enumerate(step_profiles):
-                    ax_10s.plot(
-                        prof["sigma_wall_kPa"],
-                        prof["depths"],
-                        marker="^",
-                        markersize=4.5,
-                        linewidth=1.8,
-                        color=cmap_steps(idx_p),
-                        label=f"Step {prof['step']}: P0={prof['P0']:.0f} kN",
-                    )
-                ax_10s.invert_yaxis()
-                ax_10s.set_xlabel("Wall Axial Stress σ_wall(z) = P(z)/A_wall [kPa]", fontweight="bold", fontname="Times New Roman")
-                ax_10s.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
-                ax_10s.set_title("Wall Stress Along Hollow Pile & Toe", fontweight="bold", fontname="Times New Roman")
-                ax_10s.grid(True, linestyle="--", alpha=0.5)
-                ax_10s.legend(fontsize=7.5, loc="lower right")
-                plt.tight_layout()
-                st.pyplot(fig_10s)
-                fig_10s_for_excel = fig_10s
-
-    st.subheader("3. Combined Depth Profile: Axial Load & Settlement Along Hollow Pile")
-    fig_comb, ax_load = plt.subplots(figsize=(10.5, 5.2))
-
-    for i in range(len(layers_df)):
-        z_top, z_bot = depths[i], depths[i + 1]
-        s_type = str(layers_df.at[i, "Soil Type"]).strip()
-        bg_col = SOIL_COLORS.get(s_type, "#f2f4f4")
-        ax_load.axhspan(z_top, z_bot, facecolor=bg_col, alpha=0.35)
-        ax_load.text(
-            max(float(P_node.item(0)) * 0.02, 5.0),
-            0.5 * (z_top + z_bot),
-            f"{s_type} (τ={t_mob_seg.item(i):.1f} kPa | F_in={F_in_seg.item(i):.0f} kN)",
-            va="center",
-            ha="left",
-            fontsize=8,
-            color="#2c3e50",
-            alpha=0.85,
-        )
-
-    line1 = ax_load.plot(P_node, depths, marker="s", markersize=7, linewidth=2.6, color="#c0392b", label="Axial Load P(z) [kN]")
-    ax_load.set_xlabel("Axial Load Along Hollow Pile P(z) [kN]", color="#c0392b", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_load.tick_params(axis="x", labelcolor="#c0392b")
-    ax_load.set_ylabel("Depth z [m]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_load.set_ylim(depths[-1], 0.0)
-    ax_load.set_xlim(0.0, max(float(P_node.item(0)) * 1.15, 50.0))
-    ax_load.grid(True, linestyle="--", alpha=0.45)
-
-    ax_disp = ax_load.twiny()
-    line2 = ax_disp.plot(
-        w_total_node * 1000.0, depths, marker="o", markersize=6, linestyle="-.", linewidth=2.4, color="#1f497d", label="Settlement w(z) [mm]"
-    )
-    ax_disp.set_xlabel("Settlement Along Hollow Pile w(z) [mm]", color="#1f497d", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_disp.tick_params(axis="x", labelcolor="#1f497d")
-    ax_disp.set_xlim(0.0, max(float(w_total_node.item(0)) * 1000.0 * 1.15, 1.0))
-
-    lines = line1 + line2
-    labels = [l.get_label() for l in lines]
-    ax_load.legend(lines, labels, loc="lower right", frameon=True, facecolor="white", framealpha=0.9, fontsize=9.5)
-    ax_load.set_title(
-        f"Hollow Pile Load Transfer & Settlement (P0 = {p0_eval:,.1f} kN | P_base = {P_base_eval:,.1f} kN | w0 = {w0_tot_eval:.2f} mm)",
-        fontsize=11,
-        fontweight="bold",
-        fontname="Times New Roman",
-        pad=14,
-    )
-    plt.tight_layout()
-    st.pyplot(fig_comb)
-
-    st.markdown("---")
-    st.subheader("4. Direct Shear Curves (τ - Δx) & Current Layer Operating Points")
-    fig_ds, ax_ds = plt.subplots(figsize=(10.5, 5.2))
-    cmap = plt.get_cmap("tab10")
-
-    max_w_plot = max(
-        float(layers_df["Residual Disp w_res (mm)"].max()) * 1.4,
-        float(np.max(w_total_node) * 1000.0 * 1.1),
-        12.0,
-    )
-    w_grid_mm = np.linspace(0.0, max_w_plot, 250)
-
-    for i in range(len(layers_df)):
-        s_type = str(layers_df.at[i, "Soil Type"]).strip()
-        z_top, z_bot = depths[i], depths[i + 1]
-        t_p = float(t_peak_seg.item(i))
-        t_r = float(t_res_seg.item(i))
-        w_p = float(layers_df.at[i, "Peak Disp w_peak (mm)"]) / 1000.0
-        w_r = float(layers_df.at[i, "Residual Disp w_res (mm)"]) / 1000.0
-
-        tau_curve = [calc_shear_stress(wm / 1000.0, t_p, t_r, w_p, w_r)[0] for wm in w_grid_mm]
-        line_col = cmap(i % 10)
-        lbl = f"L{i+1}: {s_type} ({z_top:.1f}-{z_bot:.1f}m) | τ_mob={t_mob_seg.item(i):.1f} kPa"
-        ax_ds.plot(w_grid_mm, tau_curve, color=line_col, linewidth=2.0, label=lbl)
-
-        w_op_mm = 0.5 * (float(w_total_node.item(i)) + float(w_total_node.item(i + 1))) * 1000.0
-        t_op = float(t_mob_seg.item(i))
-        ax_ds.scatter([w_op_mm], [t_op], color="red", edgecolor="black", s=65, zorder=6)
-
-    ax_ds.scatter([], [], color="red", edgecolor="black", s=65, label="Current Operating Point (Layer Mid-Depth)")
-    ax_ds.set_xlabel("Interface Shear Displacement Δx [mm]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_ds.set_ylabel("Mobilized Shear Stress τ [kPa]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_ds.set_title("Direct Shear Stress-Displacement Curves by Soil Layer", fontsize=11.5, fontweight="bold", fontname="Times New Roman")
-    ax_ds.set_xlim(0.0, max_w_plot)
-    ax_ds.set_ylim(bottom=0.0)
-    ax_ds.grid(True, linestyle="--", alpha=0.45)
-    ax_ds.legend(bbox_to_anchor=(1.02, 1.0), loc="upper left", fontsize=8.5, frameon=True)
-    plt.tight_layout()
-    st.pyplot(fig_ds)
-
-    st.markdown("---")
-    st.subheader("5. Export Full Hollow Pile Engineering Report to Excel (Print-Ready)")
-
-    excel_buffer = io.BytesIO()
-    with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
-        workbook = writer.book
-
-        summary_rows = (
-            ("Analysis Mode", "Hollow Pile - Compression (Pure Physics)"),
-            ("Pile Material", pile_mat),
-            ("Elastic Modulus E (kPa)", f"{E:,.0f}"),
-            ("Outer Diameter D_out (m)", f"{D_out:.3f}"),
-            ("Wall Thickness t_wall (mm)", f"{t_wall_mm:.1f}"),
-            ("Inner Diameter D_in (m)", f"{D_in:.3f}"),
-            ("Annular Wall Area A_wall (m²)", f"{A_wall:.4f}"),
-            ("End & Plug Condition", end_mode),
-            ("Internal Soil Plug Height H_plug (m)", f"{H_plug:.2f}"),
-            ("Active Plug Behavior", plug_status_eval),
-            ("Evaluation Head Load P0 (kN)", f"{p0_eval:,.1f}"),
-            ("Mobilized Base Load P_base (kN)", f"{P_base_eval:,.1f}"),
-            ("Total Head Settlement w0 (mm)", f"{w0_tot_eval:.2f}"),
-            ("Ultimate Capacity P_ult (kN)", f"{peak_capacity:,.1f}"),
-        )
-        summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
-        summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
-
-        export_layers_df = pd.DataFrame({
-            "Layer": range(1, len(layers_df) + 1),
-            "Soil Type": layers_df["Soil Type"],
-            "Depth (m)": [f"{depths[i]:.1f} - {depths[i+1]:.1f}" for i in range(len(layers_df))],
-            "Displacement (mm)": w_total_node[:-1] * 1000.0,
-            "Elastic Shortening (mm)": dw_elastic_seg * 1000.0,
-            "Mobilized Shear (kPa)": t_mob_seg,
-            "Outer Friction (kN)": F_out_seg,
-            "Inner Plug Friction (kN)": F_in_seg,
-            "Axial Load at Top (kN)": P_node[:-1],
-            "Wall Stress (MPa)": (P_node[:-1] / A_wall) / 1000.0,
-            "State": state_seg,
-        })
-        export_layers_df.to_excel(writer, sheet_name="Summary & Results", startrow=19, index=False)
-
-        ws_res = writer.sheets["Summary & Results"]
-        prof_fmt = workbook.add_format({"bold": True, "font_size": 16, "font_color": "#2e86c1", "font_name": "Times New Roman"})
-        title_fmt = workbook.add_format({"bold": True, "font_size": 13, "font_color": "#1f497d", "font_name": "Times New Roman"})
-
-        ws_res.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_res.write(1, 0, "Hollow Pile (Compression) Geomechanical Report", title_fmt)
-        ws_res.set_column("A:B", 30)
-        ws_res.set_column("C:L", 16)
-        ws_res.set_landscape()
-        ws_res.fit_to_pages(1, 0)
-
-        layers_df.to_excel(writer, sheet_name="Soil Input Data", startrow=2, index=False)
-        ws_in = writer.sheets["Soil Input Data"]
-        ws_in.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_in.write(1, 0, "Input Soil Profile & Pressuremeter Parameters", title_fmt)
-        curve_df = pd.DataFrame({
-            "Head Load P0 (kN)": P0_list,
-            "Total Head Settlement w0 (mm)": w0_tot_list,
-            "Elastic Shortening (mm)": w0_el_list,
-            "Shaft/Base Slip (mm)": w0_fr_list,
-            "Base Load P_base (kN)": Pbase_list,
-            "Cumulative Shaft Friction (kN)": cum_fric_list,
-        })
-        curve_df.to_excel(writer, sheet_name="Load-Settlement Curve", startrow=2, index=False)
-        ws_curve = writer.sheets["Load-Settlement Curve"]
-        ws_curve.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_curve.write(1, 0, "Calculated Hollow Pile Load-Settlement Curve", title_fmt)
-        ws_curve.set_column("A:F", 24)
-
-        if "sim_h10_df" in st.session_state:
-            st.session_state["sim_h10_df"].to_excel(writer, sheet_name="10-Step Load Sim", startrow=2, index=False)
-            ws_sim = writer.sheets["10-Step Load Sim"]
-            ws_sim.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-            ws_sim.write(1, 0, "10-Increment Simulated Hollow Pile Load Test", title_fmt)
-            ws_sim.set_column("A:G", 20)
-
-        if "sim_h10_profiles" in st.session_state and len(st.session_state["sim_h10_profiles"]) > 0:
-            prof_rows = []
-            for prof in st.session_state["sim_h10_profiles"]:
-                for z_val, w_val, sig_val, p_val in zip(prof["depths"], prof["w_mm"], prof["sigma_wall_kPa"], prof["P_kN"]):
-                    prof_rows.append({
-                        "Step": prof["step"],
-                        "Head Load P0 (kN)": round(prof["P0"], 1),
-                        "Depth z (m)": round(float(z_val), 2),
-                        "Displacement w(z) (mm)": round(float(w_val), 3),
-                        "Wall Stress σ_wall(z) (kPa)": round(float(sig_val), 1),
-                        "Axial Load P(z) (kN)": round(float(p_val), 1),
-                    })
-            pd.DataFrame(prof_rows).to_excel(writer, sheet_name="10-Step Depth Profiles", startrow=2, index=False)
-            ws_p10 = writer.sheets["10-Step Depth Profiles"]
-            ws_p10.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-            ws_p10.write(1, 0, "Depth Profiles Across Pre-Failure Load Steps", title_fmt)
-            ws_p10.set_column("A:F", 22)
-
-        ws_charts = workbook.add_worksheet("Engineering Charts")
-        ws_charts.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_charts.write(1, 0, "Hollow Pile (Compression) Graphical Output", title_fmt)
-        ws_charts.set_landscape()
-        ws_charts.fit_to_pages(1, 5)
-
-        chart_list = [
-            (fig_soil, "A4", 0.62),
-            (fig_ls, "J4", 0.62),
-            (fig_comb, "A30", 0.62),
-            (fig_ds, "A56", 0.62),
-        ]
-        if fig_10_for_excel is not None:
-            chart_list.append((fig_10_for_excel, "A82", 0.62))
-        if fig_10w_for_excel is not None:
-            chart_list.append((fig_10w_for_excel, "A108", 0.62))
-        if fig_10s_for_excel is not None:
-            chart_list.append((fig_10s_for_excel, "J108", 0.62))
-
-        for idx_c, (fig_obj, cell_pos, scale_val) in enumerate(chart_list):
-            img_buf = io.BytesIO()
-            fig_obj.savefig(img_buf, format="png", dpi=180, bbox_inches="tight")
-            img_buf.seek(0)
-            ws_charts.insert_image(
-                cell_pos,
-                f"chart_hc_{idx_c}.png",
-                {
-                    "image_data": img_buf,
-                    "x_scale": scale_val,
-                    "y_scale": scale_val,
-                },
-            )
-
-    st.download_button(
-        label="Download Full Hollow Pile Excel Report (.xlsx)",
-        data=excel_buffer.getvalue(),
-        file_name=f"Hollow_Compression_Pile_D{D_out}_t{t_wall_mm:.0f}mm.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
-
+                clean_field["Measured Head Load P0 (kN)"],
+                clean_field["Measured Head Settlement w0 (mm)"],
+                "o-",
