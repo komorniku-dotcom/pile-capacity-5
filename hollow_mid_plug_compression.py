@@ -168,20 +168,17 @@ def run_mid_plug_partial(mesh_df, E, D_out, t_wall, D_open_plug, z_plug, clay_in
             "No Mid-Plug Movement",
         )
 
-    low_w, high_w = 0.0, 0.25
+        low_w, high_w = 0.0, 0.05
     for _ in range(65):
         mid_w = 0.5 * (low_w + high_w)
         w_curr = mid_w
         P_curr = target_P0
-        reached_plug = False
         for idx in range(n_s):
             z_top, z_bot = depths[idx], depths[idx + 1]
             z_mid = 0.5 * (z_top + z_bot)
-            dz_s = max(z_bot - z_top, 0.01)
-
             if z_mid > z_plug + 1e-5:
-                reached_plug = True
                 break
+            dz_s = max(z_bot - z_top, 0.01)
 
             has_inner = (z_clay_top - 1e-5 <= z_mid <= z_plug + 1e-5) and clay_intrusion and (D_open_eff > 1e-4)
             sig_h = mesh_df.at[idx, "Initial Pressuremeter σ'h (kPa)"]
@@ -201,7 +198,7 @@ def run_mid_plug_partial(mesh_df, E, D_out, t_wall, D_open_plug, z_plug, clay_in
             w_curr = max(w_curr - (P_avg * dz_s) / (E * A_wall_shaft), 0.0)
             P_curr = P_next
 
-        if P_curr > 1e-4 or reached_plug:
+        if P_curr > 1e-4 or w_curr > 1e-6:
             low_w = mid_w
         else:
             high_w = mid_w
