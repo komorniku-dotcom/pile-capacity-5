@@ -24,10 +24,10 @@ st.sidebar.markdown(
 
 pages = {
     "Overview": [
-        st.Page("home.py", title="Home & Suite Guide"),
+        st.Page("home.py", title="Home & Suite Guide", default=True),
     ],
     "Solid Piles": [
-        st.Page("app.py", title="1. Solid Pile - Compression", default=True),
+        st.Page("app.py", title="1. Solid Pile - Compression"),
         st.Page("tension_solid_pile.py", title="2. Solid Pile - Tension / Uplift"),
     ],
     "Hollow & Open-Ended Piles": [
