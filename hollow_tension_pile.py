@@ -528,7 +528,7 @@ def plot_hollow_tension_cross_section(full_soil_df, pile_length_m, D_out, t_wall
     def sync_depths_and_thickness(df):
     df = df.copy().reset_index(drop=True)
     if len(df) == 0:
-    return df
+        return df
     th = pd.to_numeric(df["Layer Thickness (m)"], errors="coerce").fillna(1.0).clip(lower=0.05)
     df["Layer Thickness (m)"] = th.round(3)
     df["Bottom Depth (m)"] = th.cumsum().round(3)
