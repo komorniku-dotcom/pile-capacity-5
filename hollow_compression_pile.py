@@ -879,8 +879,16 @@ if len(layers_df) > 0:
         st.dataframe(sim_h10_df, use_container_width=True, hide_index=True)
 
         fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.2))
-        env_pts = [(p, w) for p, w in zip(P0_list, w0_tot_list) if not (p == 0 and w > 0) and not (w == 0 and p > 0)]
-        ax_10.plot([x[0] for x in env_pts[:-1]], [x[1] for x in env_pts[:-1]], color="#7f8c8d", linestyle="--", linewidth=1.8, label="Theoretical Model Envelope (Continuous)")
+            env_pts = sorted(
+            [(p, w) for p, w in zip(P0_list, w0_tot_list) if p > 0 and w > 0],
+            key=lambda x: x[1],
+        )
+        clean_env_p, clean_env_w = [0.0], [0.0]
+        for p_v, w_v in env_pts:
+        if w_v > clean_env_w[-1] + 0.05:
+                clean_env_p.append(p_v)
+                clean_env_w.append(w_v)
+        ax_10.plot(clean_env_p, clean_env_w, color="#7f8c8d", linestyle="--", linewidth=1.8, label="Theoretical Model Envelope (Continuous)")
 
         ax_10.plot(
             sim_h10_df["Achieved Load P0 (kN)"],
