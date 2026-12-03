@@ -943,7 +943,8 @@ if len(layers_df) > 0:
                 markersize=7,
                 label="Field Load Test (Measured)",
             )
-        ax_10.set_ylim(60, 0)
+        max_y_10 = max(float(sim_h10_df["Head Settlement w0 (mm)"].max()) * 1.15, 60.0)
+        ax_10.set_ylim(max_y_10, 0)
         ax_10.set_xlim(0, max(float(sim_h10_df["Achieved Load P0 (kN)"].max()) * 1.15, 200.0))
         ax_10.set_xlabel("Pile Head Load P0 (kN)", fontsize=11, fontweight="bold", fontname="Times New Roman")
         ax_10.set_ylabel("Pile Head Settlement w0 (mm)", fontsize=11, fontweight="bold", fontname="Times New Roman")
