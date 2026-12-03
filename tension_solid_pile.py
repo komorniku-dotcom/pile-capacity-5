@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="Pile Geomechanical Model - Tension / Uplift", layout="wide")
+st.set_page_config(page_title="Pile Geomechanical Model - Solid Tension", layout="wide")
 
 plt.rcParams["font.family"] = "serif"
 plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
@@ -61,6 +61,33 @@ def calc_shear_stress(w, t_peak, t_res, w_p, w_r):
         slope = (t_peak - t_res) / max((w_r - w_p), 1e-6)
         return {"tau": t_peak - slope * (w - w_p), "state": "Softening"}
     return {"tau": t_res, "state": "Residual"}
+
+
+def slice_layers_to_pile_length(raw_layers_df, L_pile):
+    rows = []
+    z_prev = 0.0
+    for i in range(len(raw_layers_df)):
+        row = raw_layers_df.iloc[i].to_dict()
+        z_bot = float(row["Bottom Depth (m)"])
+        if z_prev >= L_pile - 1e-6:
+            break
+        if z_bot > L_pile + 1e-6:
+            row["Bottom Depth (m)"] = round(L_pile, 3)
+            row["Layer Thickness (m)"] = round(L_pile - z_prev, 3)
+            rows.append(row)
+            z_prev = L_pile
+            break
+        row["Layer Thickness (m)"] = round(z_bot - z_prev, 3)
+        rows.append(row)
+        z_prev = z_bot
+
+    if len(rows) > 0 and z_prev < L_pile - 1e-6:
+        ext_row = rows[-1].copy()
+        ext_row["Layer Thickness (m)"] = round(L_pile - z_prev, 3)
+        ext_row["Bottom Depth (m)"] = round(L_pile, 3)
+        rows.append(ext_row)
+
+    return pd.DataFrame(rows).reset_index(drop=True)
 
 
 def run_tension_model_partial_load(layers_df, E, D, gamma_pile, f_tension_opt, target_T0):
@@ -126,7 +153,6 @@ def run_tension_model_partial_load(layers_df, E, D, gamma_pile, f_tension_opt, t
 
     w_total_node.put(0, 0.5 * (low_w + high_w))
     T_node.put(0, target_T0)
-
     for idx in range(n_s):
         dz_s = max(depths[idx + 1] - depths[idx], 0.01)
         sig_h = layers_df.at[idx, "Initial Pressuremeter σ'h (kPa)"]
@@ -295,17 +321,17 @@ def run_tension_model_from_base(layers_df, E, D, gamma_pile, f_tension_opt, w_ba
     }
 
 
-def plot_tension_pile_cross_section(layers_df, depths, D, T_node, t_mob_seg, state_seg, total_weight_kn):
-
+def plot_tension_pile_cross_section(full_soil_df, pile_length_m, D, T_node, t_mob_seg, state_seg, total_weight_kn):
     fig, ax = plt.subplots(figsize=(5.6, 6.2))
-    max_depth = depths[-1]
+    soil_depths = [0.0] + full_soil_df["Bottom Depth (m)"].tolist()
+    max_plot_depth = max(soil_depths[-1], pile_length_m)
     fallback_colors = ("#fdebd0", "#fad7a0", "#f5cba7", "#edbb99", "#e59866", "#d5dbdb")
 
-    for i in range(len(layers_df)):
-        z_top, z_bot = depths[i], depths[i + 1]
+    for i in range(len(full_soil_df)):
+        z_top, z_bot = soil_depths[i], soil_depths[i + 1]
         dz = z_bot - z_top
-        s_type = str(layers_df.at[i, "Soil Type"]).strip()
-        sig_h = layers_df.at[i, "Initial Pressuremeter σ'h (kPa)"]
+        s_type = str(full_soil_df.at[i, "Soil Type"]).strip()
+        sig_h = full_soil_df.at[i, "Initial Pressuremeter σ'h (kPa)"]
 
         color = SOIL_COLORS.get(s_type, fallback_colors[i % len(fallback_colors)])
         for key, val in SOIL_COLORS.items():
@@ -318,17 +344,50 @@ def plot_tension_pile_cross_section(layers_df, depths, D, T_node, t_mob_seg, sta
 
         if dz >= 0.35:
             z_mid = 0.5 * (z_top + z_bot)
-            ax.text(-2.85, z_mid, f"{s_type}\nσ'h = {sig_h:.0f} kPa", va="center", ha="left", fontsize=8.5, fontweight="bold", color="#2c3e50", fontname="Times New Roman")
-            ax.text(2.85, z_mid, f"τ = {t_mob_seg.item(i):.1f} kPa\n[{state_seg[i]}]", va="center", ha="right", fontsize=8, color="#1a5276", fontname="Times New Roman")
-
+            ax.text(
+                -2.85,
+                z_mid,
+                f"{s_type}\nσ'h = {sig_h:.0f} kPa",
+                va="center",
+                ha="left",
+                fontsize=8.5,
+                fontweight="bold",
+                color="#2c3e50",
+                fontname="Times New Roman",
+            )
+            if z_top < pile_length_m - 1e-4:
+                seg_idx = min(i, len(t_mob_seg) - 1)
+                ax.text(
+                    2.85,
+                    z_mid,
+                    f"τ = {t_mob_seg.item(seg_idx):.1f} kPa\n[{state_seg[seg_idx]}]",
+                    va="center",
+                    ha="right",
+                    fontsize=8,
+                    color="#1a5276",
+                    fontname="Times New Roman",
+                )
+            else:
+                ax.text(
+                    2.85,
+                    z_mid,
+                    "[Below Pile Toe]",
+                    va="center",
+                    ha="right",
+                    fontsize=8,
+                    color="#7f8c8d",
+                    fontname="Times New Roman",
+                )
     pile_half_w = 0.45
-    rect_pile = patches.Rectangle((-pile_half_w, 0.0), pile_half_w * 2, max_depth, facecolor="#7f8c8d", edgecolor="#2c3e50", linewidth=2, zorder=4)
+    rect_pile = patches.Rectangle(
+        (-pile_half_w, 0.0), pile_half_w * 2, pile_length_m, facecolor="#7f8c8d", edgecolor="#2c3e50", linewidth=2, zorder=4
+    )
     ax.add_patch(rect_pile)
 
     t_head_val = float(T_node.item(0))
     ax.annotate(
         f"T0 (Uplift) = {t_head_val:,.0f} kN ↑",
-        xy=(0, -max_depth * 0.14),
+        xy=(0, -max_plot_depth * 0.14),
         xytext=(0, 0.0),
         ha="center",
         va="top",
@@ -341,22 +400,24 @@ def plot_tension_pile_cross_section(layers_df, depths, D, T_node, t_mob_seg, sta
 
     ax.annotate(
         f"T_base = 0 kN | Self-Weight W = {total_weight_kn:,.1f} kN ↓",
-        xy=(0, max_depth + max_depth * 0.13),
-        xytext=(0, max_depth),
+        xy=(0, pile_length_m + max_plot_depth * 0.12),
+        xytext=(0, pile_length_m),
         ha="center",
         va="bottom",
         fontsize=8.5,
         fontweight="bold",
         color="#117864",
         fontname="Times New Roman",
+        bbox=dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="none", alpha=0.8),
         arrowprops=dict(facecolor="#117864", edgecolor="#117864", width=2, headwidth=7),
+        zorder=6,
     )
 
     ax.set_xlim(-3.0, 3.0)
-    ax.set_ylim(max_depth + max_depth * 0.18, -max_depth * 0.18)
+    ax.set_ylim(max_plot_depth + max_plot_depth * 0.18, -max_plot_depth * 0.18)
     ax.set_xticks([])
     ax.set_ylabel("Depth (m)", fontname="Times New Roman")
-    ax.set_title(f"Tension Pile Cross-Section (D = {D}m, L = {max_depth:.2f}m)", fontsize=11, fontweight="bold", fontname="Times New Roman")
+    ax.set_title(f"Tension Pile Cross-Section (D = {D}m, L = {pile_length_m:.2f}m)", fontsize=11, fontweight="bold", fontname="Times New Roman")
 
     plt.tight_layout()
     return fig
@@ -426,6 +487,7 @@ default_E, default_gamma, f_peak, f_res = mat_props.get(pile_mat)
 E = st.sidebar.number_input("Elastic Modulus E (kPa)", value=default_E, step=1000000)
 gamma_pile = st.sidebar.number_input("Unit Weight γ_pile (kN/m³)", min_value=0.0, max_value=120.0, value=float(default_gamma), step=0.5)
 D = st.sidebar.number_input("Pile Diameter D (m)", min_value=0.2, max_value=3.0, value=0.6, step=0.05)
+L_pile = st.sidebar.number_input("Pile Length L (m)", min_value=1.0, max_value=100.0, value=10.0, step=0.5)
 
 soil_preset = st.sidebar.selectbox(
     "Soil Profile Preset",
@@ -436,9 +498,6 @@ preset_key = f"{pile_mat}_{soil_preset}"
 if "st_layers_df" not in st.session_state or st.session_state.get("st_preset_key") != preset_key:
     st.session_state["st_layers_df"] = build_preset_df(soil_preset, f_peak, f_res)
     st.session_state["st_preset_key"] = preset_key
-
-total_L_display = float(st.session_state["st_layers_df"]["Bottom Depth (m)"].iloc[-1]) if len(st.session_state["st_layers_df"]) > 0 else 0.0
-st.sidebar.metric("Total Pile Length L (from layers)", f"{total_L_display:.2f} m", f"{len(st.session_state['st_layers_df'])} Layers")
 
 st.sidebar.markdown("---")
 st.sidebar.header("2. Uplift Load Range & Physics Options")
@@ -483,8 +542,7 @@ with btn_c3:
         st.session_state["st_layers_df"] = build_preset_df(soil_preset, f_peak, f_res)
         st.rerun()
 
-st.caption("Edit Layer Thickness (m) to automatically update Bottom Depth (m) and total pile length L, or add/remove rows directly.")
-
+st.caption(f"Operator-set Pile Length L = {L_pile:.2f} m. Edit Layer Thickness (m) to update Bottom Depth (m) automatically.")
 edited_df = st.data_editor(
     st.session_state["st_layers_df"],
     num_rows="dynamic",
@@ -505,6 +563,16 @@ if len(edited_df) > 0:
     cleaned_edit["Initial Pressuremeter σ'h (kPa)"] = pd.to_numeric(cleaned_edit["Initial Pressuremeter σ'h (kPa)"], errors="coerce").fillna(100.0)
     cleaned_edit["Peak Friction δ_peak (°)"] = pd.to_numeric(cleaned_edit["Peak Friction δ_peak (°)"], errors="coerce").fillna(30.0)
     cleaned_edit["Peak Disp w_peak (mm)"] = pd.to_numeric(cleaned_edit["Peak Disp w_peak (mm)"], errors="coerce").fillna(3.0)
+    cleaned_edit["Residual Friction δ_res (°)"] = pd.to_numeric(cleaned_edit["Residual Friction δ_res (°)"], errors="coerce").fillna(25.0)
+    cleaned_edit["Residual Disp w_res (mm)"] = pd.to_numeric(cleaned_edit["Residual Disp w_res (mm)"], errors="coerce").fillna(8.0)
+    synced_df = sync_depths_and_thickness(cleaned_edit)
+    if not synced_df.equals(st.session_state["st_layers_df"]):
+        st.session_state["st_layers_df"] = synced_df
+        st.rerun()
+
+full_soil_df = st.session_state["st_layers_df"].copy().reset_index(drop=True)
+layers_df = slice_layers_to_pile_length(full_soil_df, L_pile)
+
 with st.expander("Optional: Field Uplift Load Test Data for Comparison on Graph"):
     field_rows = ((0.0, 0.0), (300.0, 1.0), (600.0, 2.8), (900.0, 6.2), (1100.0, 14.5))
     field_test_df = st.data_editor(
@@ -513,7 +581,6 @@ with st.expander("Optional: Field Uplift Load Test Data for Comparison on Graph"
         use_container_width=True,
         hide_index=True,
     )
-layers_df = st.session_state["st_layers_df"].copy().reset_index(drop=True)
 
 if len(layers_df) > 0:
     T_threshold_zero_toe = find_max_uplift_at_zero_base_disp(layers_df, E, D, gamma_pile, f_tension_opt)
@@ -601,7 +668,7 @@ if len(layers_df) > 0:
     )
 
     c_vis, c_curve = st.columns([1.0, 1.45])
-    fig_soil = plot_tension_pile_cross_section(layers_df, depths, D, T_node, t_mob_seg, state_seg, total_weight_kn)
+    fig_soil = plot_tension_pile_cross_section(full_soil_df, L_pile, D, T_node, t_mob_seg, state_seg, total_weight_kn)
     c_vis.pyplot(fig_soil)
 
     fig_ls, ax_a = plt.subplots(figsize=(6.8, 5.2))
@@ -724,8 +791,6 @@ if len(layers_df) > 0:
             linewidth=1.8,
             label="Theoretical Model Envelope (Continuous)",
         )
-
- 
         ax_10.plot(
             sim_t10_df["Achieved Uplift T0 (kN)"],
             sim_t10_df["Head Uplift w0 (mm)"],
@@ -755,7 +820,6 @@ if len(layers_df) > 0:
         plt.tight_layout()
         st.pyplot(fig_10)
         fig_10_for_excel = fig_10
-
 
         if len(step_profiles) > 0:
             st.markdown("#### Depth Profiles Across Pre-Failure Uplift Steps (Including Pile Toe)")
@@ -854,182 +918,3 @@ if len(layers_df) > 0:
         pad=14,
     )
     plt.tight_layout()
-    st.pyplot(fig_comb)
-
-    st.markdown("---")
-    st.subheader("4. Direct Shear Curves (τ - Δx) & Current Layer Operating Points")
-    fig_ds, ax_ds = plt.subplots(figsize=(10.5, 5.2))
-    cmap = plt.get_cmap("tab10")
-
-    max_w_plot = max(
-        float(layers_df["Residual Disp w_res (mm)"].max()) * 1.4,
-        float(np.max(w_total_node) * 1000.0 * 1.1),
-        12.0,
-    )
-    w_grid_mm = np.linspace(0.0, max_w_plot, 250)
-
-    for i in range(len(layers_df)):
-        s_type = str(layers_df.at[i, "Soil Type"]).strip()
-        z_top, z_bot = depths[i], depths[i + 1]
-        t_p = float(t_peak_seg.item(i))
-        t_r = float(t_res_seg.item(i))
-        w_p = float(layers_df.at[i, "Peak Disp w_peak (mm)"]) / 1000.0
-        w_r = float(layers_df.at[i, "Residual Disp w_res (mm)"]) / 1000.0
-
-        tau_curve = [calc_shear_stress(wm / 1000.0, t_p, t_r, w_p, w_r)["tau"] for wm in w_grid_mm]
-        line_col = cmap(i % 10)
-        lbl = f"L{i+1}: {s_type} ({z_top:.2f}-{z_bot:.2f}m) | τ_mob={t_mob_seg.item(i):.1f} kPa"
-        ax_ds.plot(w_grid_mm, tau_curve, color=line_col, linewidth=2.0, label=lbl)
-
-        w_op_mm = 0.5 * (float(w_total_node.item(i)) + float(w_total_node.item(i + 1))) * 1000.0
-        t_op = float(t_mob_seg.item(i))
-        ax_ds.scatter([w_op_mm], [t_op], color="red", edgecolor="black", s=65, zorder=6)
-
-    ax_ds.scatter([], [], color="red", edgecolor="black", s=65, label="Current Operating Point (Layer Mid-Depth)")
-    ax_ds.set_xlabel("Interface Shear Displacement Δx [mm]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_ds.set_ylabel("Mobilized Shear Stress τ [kPa]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_ds.set_title("Direct Shear Stress-Displacement Curves by Soil Layer", fontsize=11.5, fontweight="bold", fontname="Times New Roman")
-    ax_ds.set_xlim(0.0, max_w_plot)
-    ax_ds.set_ylim(bottom=0.0)
-    ax_ds.grid(True, linestyle="--", alpha=0.45)
-    ax_ds.legend(bbox_to_anchor=(1.02, 1.0), loc="upper left", fontsize=8.5, frameon=True)
-    plt.tight_layout()
-    st.pyplot(fig_ds)
-
-    st.markdown("---")
-    st.subheader("5. Export Full Tension Engineering Report to Excel (Print-Ready)")
-
-    excel_buffer = io.BytesIO()
-    with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
-        workbook = writer.book
-
-        summary_rows = (
-            ("Analysis Mode", "Tension / Uplift (Pure Physics)"),
-            ("Pile Material", pile_mat),
-            ("Elastic Modulus E (kPa)", f"{E:,.0f}"),
-            ("Unit Weight γ_pile (kN/m³)", f"{gamma_pile:.1f}"),
-            ("Total Pile Self-Weight W (kN)", f"{total_weight_kn:,.1f}"),
-            ("Pile Diameter D (m)", f"{D:.2f}"),
-            ("Pile Length L (m)", f"{depths[-1]:.2f}"),
-            ("Number of Soil Layers", f"{len(layers_df)}"),
-            ("Soil Profile Preset", soil_preset),
-            ("Evaluation Uplift Load T0 (kN)", f"{t0_eval:,.1f}"),
-            ("Total Head Uplift w0 (mm)", f"{w0_tot_eval:.2f}"),
-            ("Elastic Elongation (mm)", f"{w0_el_eval:.2f}"),
-            ("Interface/Toe Uplift (mm)", f"{w0_fr_eval:.2f}"),
-            ("Peak Uplift Capacity T_ult (kN)", f"{peak_uplift_capacity:,.1f}"),
-        )
-        summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
-        summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
-
-        export_layers_df = pd.DataFrame({
-            "Layer": range(1, len(layers_df) + 1),
-            "Soil Type": layers_df["Soil Type"],
-            "Thickness (m)": layers_df["Layer Thickness (m)"],
-            "Depth (m)": [f"{depths[i]:.2f} - {depths[i+1]:.2f}" for i in range(len(layers_df))],
-            "Upward Disp (mm)": w_total_node[:-1] * 1000.0,
-            "Elastic Elong. (mm)": dw_elastic_seg * 1000.0,
-            "Segment Weight dW (kN)": W_seg,
-            "Peak Shear (kPa)": t_peak_seg,
-            "Residual Shear (kPa)": t_res_seg,
-            "Mobilized Shear (kPa)": t_mob_seg,
-            "Layer Friction (kN)": F_fric_seg,
-            "Tensile Load at Top (kN)": T_node[:-1],
-            "State": state_seg,
-        })
-        export_layers_df.to_excel(writer, sheet_name="Summary & Results", startrow=19, index=False)
-
-        ws_res = writer.sheets["Summary & Results"]
-        prof_fmt = workbook.add_format({"bold": True, "font_size": 16, "font_color": "#2e86c1", "font_name": "Times New Roman"})
-        title_fmt = workbook.add_format({"bold": True, "font_size": 13, "font_color": "#1f497d", "font_name": "Times New Roman"})
-
-        ws_res.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_res.write(1, 0, "Tension / Uplift Pile Geomechanical Report", title_fmt)
-        ws_res.set_column("A:B", 28)
-        ws_res.set_column("C:M", 16)
-        ws_res.set_landscape()
-        ws_res.fit_to_pages(1, 0)
-
-        layers_df.to_excel(writer, sheet_name="Soil Input Data", startrow=2, index=False)
-        ws_in = writer.sheets["Soil Input Data"]
-        ws_in.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_in.write(1, 0, "Input Soil Profile & Pressuremeter Parameters", title_fmt)
-        ws_in.set_column("A:H", 22)
-
-        curve_df = pd.DataFrame({
-            "Uplift Load T0 (kN)": T0_list,
-            "Total Head Uplift w0 (mm)": w0_tot_list,
-            "Elastic Elongation (mm)": w0_el_list,
-            "Interface/Toe Slip (mm)": w0_fr_list,
-            "Cumulative Friction (kN)": cum_fric_list,
-        })
-        curve_df.to_excel(writer, sheet_name="Uplift Load-Disp Curve", startrow=2, index=False)
-        ws_curve = writer.sheets["Uplift Load-Disp Curve"]
-        ws_curve.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_curve.write(1, 0, "Calculated Tension Load-Displacement Curve", title_fmt)
-        ws_curve.set_column("A:E", 24)
-
-        if "sim_t10_df" in st.session_state:
-            st.session_state["sim_t10_df"].to_excel(writer, sheet_name="10-Step Uplift Sim", startrow=2, index=False)
-            ws_sim = writer.sheets["10-Step Uplift Sim"]
-            ws_sim.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-            ws_sim.write(1, 0, "10-Increment Simulated Uplift Load Test", title_fmt)
-            ws_sim.set_column("A:G", 20)
-
-        if "sim_t10_profiles" in st.session_state and len(st.session_state["sim_t10_profiles"]) > 0:
-            prof_rows = []
-            for prof in st.session_state["sim_t10_profiles"]:
-                for z_val, w_val, sig_val, t_val in zip(prof["depths"], prof["w_mm"], prof["sigma_kPa"], prof["T_kN"]):
-                    prof_rows.append({
-                        "Step": prof["step"],
-                        "Head Uplift T0 (kN)": round(prof["T0"], 1),
-                        "Depth z (m)": round(float(z_val), 2),
-                        "Upward Disp w(z) (mm)": round(float(w_val), 3),
-                        "Tensile Stress σ_t(z) (kPa)": round(float(sig_val), 1),
-                        "Tensile Load T(z) (kN)": round(float(t_val), 1),
-                    })
-            pd.DataFrame(prof_rows).to_excel(writer, sheet_name="10-Step Depth Profiles", startrow=2, index=False)
-            ws_p10 = writer.sheets["10-Step Depth Profiles"]
-            ws_p10.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-            ws_p10.write(1, 0, "Depth Profiles Across Pre-Failure Uplift Steps", title_fmt)
-            ws_p10.set_column("A:F", 22)
-
-        ws_charts = workbook.add_worksheet("Engineering Charts")
-        ws_charts.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_charts.write(1, 0, "Tension Pile Graphical Output (Spaced Layout)", title_fmt)
-        ws_charts.set_landscape()
-        ws_charts.fit_to_pages(1, 5)
-
-        chart_list = [
-            (fig_soil, "A4", 0.62),
-            (fig_ls, "J4", 0.62),
-            (fig_comb, "A30", 0.62),
-            (fig_ds, "A56", 0.62),
-        ]
-        if fig_10_for_excel is not None:
-            chart_list.append((fig_10_for_excel, "A82", 0.62))
-        if fig_10w_for_excel is not None:
-            chart_list.append((fig_10w_for_excel, "A108", 0.62))
-        if fig_10s_for_excel is not None:
-            chart_list.append((fig_10s_for_excel, "J108", 0.62))
-
-        for idx_c, (fig_obj, cell_pos, scale_val) in enumerate(chart_list):
-            img_buf = io.BytesIO()
-            fig_obj.savefig(img_buf, format="png", dpi=180, bbox_inches="tight")
-            img_buf.seek(0)
-            ws_charts.insert_image(
-                cell_pos,
-                f"chart_t_{idx_c}.png",
-                {
-                    "image_data": img_buf,
-                    "x_scale": scale_val,
-                    "y_scale": scale_val,
-                },
-            )
-
-    st.download_button(
-        label="Download Full Tension Excel Report (.xlsx)",
-        data=excel_buffer.getvalue(),
-        file_name=f"Tension_Pile_Report_D{D}_L{depths[-1]:.1f}m.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
