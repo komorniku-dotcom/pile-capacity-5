@@ -849,7 +849,7 @@ if len(layers_df) > 0:
                 markersize=7,
                 label="Field Load Test (Measured)",
             )
-        ax_10.set_ylim(0, 60)
+        ax_10.set_ylim(60, 0)
         ax_10.set_xlim(0, max(float(sim_10_df["Achieved Load P0 (kN)"].max()) * 1.15, 200.0))
         ax_10.set_xlabel("Pile Head Load P0 (kN)", fontsize=11, fontweight="bold", fontname="Times New Roman")
         ax_10.set_ylabel("Pile Head Settlement w0 (mm)", fontsize=11, fontweight="bold", fontname="Times New Roman")
@@ -997,3 +997,143 @@ if len(layers_df) > 0:
     ax_ds.legend(bbox_to_anchor=(1.02, 1.0), loc="upper left", fontsize=8.5, frameon=True)
     plt.tight_layout()
     st.pyplot(fig_ds)
+        st.markdown("---")
+    st.subheader("5. Export Full Engineering Report to Excel (Print-Ready)")
+
+    excel_buffer = io.BytesIO()
+    with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
+        workbook = writer.book
+
+        summary_rows = (
+            ("Pile Material", pile_mat),
+            ("Elastic Modulus E (kPa)", f"{E:,.0f}"),
+            ("Pile Diameter D (m)", f"{D:.2f}"),
+            ("Operator-Set Pile Length L (m)", f"{L_pile:.2f}"),
+            ("Soil Profile Preset", soil_preset),
+            ("Evaluation Head Load P0 (kN)", f"{p0_eval:,.1f}"),
+            ("Total Head Settlement w0 (mm)", f"{w0_tot_eval:.2f}"),
+            ("Elastic Shortening (mm)", f"{w0_el_eval:.2f}"),
+            ("Friction/Base Settlement (mm)", f"{w0_fr_eval:.2f}"),
+            ("Base Load P_base (kN)", f"{float(P_node.item(-1)):,.1f}"),
+            ("Base Stress q_base (kPa)", f"{q_base:,.1f}"),
+            ("Max Friction Load q_base=0 (kN)", f"{F_fric_at_zero_base:,.1f}"),
+        )
+        summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
+        summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
+
+        export_layers_df = pd.DataFrame({
+            "Layer": range(1, len(layers_df) + 1),
+            "Soil Type": layers_df["Soil Type"],
+            "Depth (m)": [f"{depths[i]:.2f} - {depths[i+1]:.2f}" for i in range(len(layers_df))],
+            "Total Disp (mm)": w_total_node[:-1] * 1000.0,
+            "Elastic Shortening (mm)": dw_elastic_seg * 1000.0,
+            "Friction Disp (mm)": w_fric_node[:-1] * 1000.0,
+            "Peak Shear (kPa)": t_peak_seg,
+            "Residual Shear (kPa)": t_res_seg,
+            "Mobilized Shear (kPa)": t_mob_seg,
+            "Layer Friction (kN)": F_fric_seg,
+            "Axial Load at Top (kN)": P_node[:-1],
+            "State": state_seg,
+        })
+        export_layers_df.to_excel(writer, sheet_name="Summary & Results", startrow=17, index=False)
+
+        ws_res = writer.sheets["Summary & Results"]
+        prof_fmt = workbook.add_format({"bold": True, "font_size": 16, "font_color": "#2e86c1", "font_name": "Times New Roman"})
+        title_fmt = workbook.add_format({"bold": True, "font_size": 13, "font_color": "#1f497d", "font_name": "Times New Roman"})
+
+        ws_res.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+        ws_res.write(1, 0, "Pile Geomechanical Analysis Report", title_fmt)
+        ws_res.set_column("A:B", 28)
+        ws_res.set_column("C:L", 16)
+        ws_res.set_landscape()
+        ws_res.fit_to_pages(1, 0)
+
+        full_soil_df.to_excel(writer, sheet_name="Soil Input Data", startrow=2, index=False)
+        ws_in = writer.sheets["Soil Input Data"]
+        ws_in.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+        ws_in.write(1, 0, "Input Soil Profile & Pressuremeter Parameters", title_fmt)
+        ws_in.set_column("A:H", 22)
+        ws_in.set_landscape()
+        ws_in.fit_to_pages(1, 0)
+
+        curve_df = pd.DataFrame({
+            "Head Load P0 (kN)": P0_list,
+            "Total Settlement w0 (mm)": w0_tot_list,
+            "Elastic Shortening (mm)": w0_el_list,
+            "Friction/Base Settlement (mm)": w0_fr_list,
+            "Base Load P_base (kN)": Pbase_list,
+            "Cumulative Friction (kN)": cum_fric_list,
+        })
+        curve_df.to_excel(writer, sheet_name="Load-Settlement Curve", startrow=2, index=False)
+        ws_curve = writer.sheets["Load-Settlement Curve")
+        ws_curve.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+        ws_curve.write(1, 0, "Calculated Load-Settlement Curve Points", title_fmt)
+        ws_curve.set_column("A:F", 24)
+
+        if "sim_10_df" in st.session_state:
+            sim_export_df = st.session_state["sim_10_df"]
+            sim_export_df.to_excel(writer, sheet_name="10-Step Simulation", startrow=2, index=False)
+            ws_sim = writer.sheets["10-Step Simulation"]
+            ws_sim.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+            ws_sim.write(1, 0, "10-Increment Simulated Load Test Results", title_fmt)
+            ws_sim.set_column("A:I", 20)
+            ws_sim.set_landscape()
+            ws_sim.fit_to_pages(1, 0)
+
+        if "sim_10_profiles" in st.session_state:
+            prof_rows = []
+            for prof in st.session_state["sim_10_profiles"]:
+                for z_val, w_val, sig_val, p_val in zip(prof["depths"], prof["w_mm"], prof["sigma_kPa"], prof["P_kN"]):
+                    prof_rows.append({
+                        "Step": prof["step"],
+                        "Head Load P0 (kN)": round(prof["P0"], 1),
+                        "Depth z (m)": round(float(z_val), 2),
+                        "Displacement w(z) (mm)": round(float(w_val), 3),
+                        "Axial Stress σ(z) (kPa)": round(float(sig_val), 1),
+                        "Axial Load P(z) (kN)": round(float(p_val), 1),
+                    })
+            pd.DataFrame(prof_rows).to_excel(writer, sheet_name="10-Step Depth Profiles", startrow=2, index=False)
+            ws_p10 = writer.sheets["10-Step Depth Profiles"]
+            ws_p10.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+            ws_p10.write(1, 0, "Depth Profiles (Displacement & Stress) Across 10 Load Steps", title_fmt)
+            ws_p10.set_column("A:F", 22)
+
+        ws_charts = workbook.add_worksheet("Engineering Charts")
+        ws_charts.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+        ws_charts.write(1, 0, "Pile Analysis Graphical Output", title_fmt)
+        ws_charts.set_landscape()
+        ws_charts.fit_to_pages(1, 5)
+
+        chart_list = [
+            (fig_soil, "A4", 0.62),
+            (fig_ls, "J4", 0.62),
+            (fig_comb, "A30", 0.62),
+            (fig_ds, "A56", 0.62),
+        ]
+        if fig_10_for_excel is not None:
+            chart_list.append((fig_10_for_excel, "A82", 0.62))
+        if fig_10w_for_excel is not None:
+            chart_list.append((fig_10w_for_excel, "A108", 0.62))
+        if fig_10s_for_excel is not None:
+            chart_list.append((fig_10s_for_excel, "J108", 0.62))
+
+        for idx_c, (fig_obj, cell_pos, scale_val) in enumerate(chart_list):
+            img_buf = io.BytesIO()
+            fig_obj.savefig(img_buf, format="png", dpi=180, bbox_inches="tight")
+            img_buf.seek(0)
+            ws_charts.insert_image(
+                cell_pos,
+                f"chart_{idx_c}.png",
+                {
+                    "image_data": img_buf,
+                    "x_scale": scale_val,
+                    "y_scale": scale_val,
+                },
+            )
+
+    st.download_button(
+        label="Download Full Excel Report with Charts (.xlsx)",
+        data=excel_buffer.getvalue(),
+        file_name=f"Pile_Full_Report_D{D}_L{L_pile:.1f}m.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
