@@ -4,6 +4,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
+from interface_lab_library import MATERIAL_PROPS, get_interface_params
 
 st.set_page_config(page_title="Pile Geomechanical Model - Swelling Clay & Uplift", layout="wide")
 
@@ -411,7 +412,7 @@ def sync_depths_and_thickness(df):
     return df
 
 
-def build_swell_preset_df(preset_name, f_peak, f_res):
+def build_swell_preset_df(preset_name, material_name):
     cols = (
         "Layer Thickness (m)",
         "Bottom Depth (m)",
@@ -426,18 +427,22 @@ def build_swell_preset_df(preset_name, f_peak, f_res):
         "Residual Friction δ_res (°)",
         "Residual Disp w_res (mm)",
     )
+    dp_c, wp_c, dr_c, wr_c = get_interface_params(material_name, "Clay")
+    dp_m, wp_m, dr_m, wr_m = get_interface_params(material_name, "Marl")
+    dp_s, wp_s, dr_s, wr_s = get_interface_params(material_name, "Dense Sand")
+
     if preset_name == "Swelling Clay Over Dense Sand Anchor":
         rows = (
-            (1.0, 1.0, "Swelling Clay (High)", True, 18.0, 220.0, 6.0, 45.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 9.0),
-            (1.0, 2.0, "Swelling Clay (High)", True, 15.0, 200.0, 5.5, 55.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 9.0),
-            (1.0, 3.0, "Swelling Clay (Medium)", True, 11.0, 170.0, 5.0, 65.0, round(25.0 * f_peak, 1), 3.0, round(17.0 * f_res, 1), 9.0),
-            (1.0, 4.0, "Swelling Clay (Medium)", True, 8.0, 145.0, 4.5, 75.0, round(25.0 * f_peak, 1), 3.0, round(17.0 * f_res, 1), 9.0),
-            (1.0, 5.0, "Swelling Marl", True, 5.0, 120.0, 4.0, 85.0, round(27.0 * f_peak, 1), 3.0, round(19.0 * f_res, 1), 9.0),
-            (1.0, 6.0, "Swelling Marl", True, 3.0, 105.0, 3.5, 95.0, round(27.0 * f_peak, 1), 3.0, round(19.0 * f_res, 1), 9.0),
-            (1.0, 7.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 120.0, round(35.0 * f_peak, 1), 2.0, round(30.0 * f_res, 1), 6.0),
-            (1.0, 8.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 135.0, round(35.0 * f_peak, 1), 2.0, round(30.0 * f_res, 1), 6.0),
-            (1.0, 9.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 150.0, round(35.0 * f_peak, 1), 2.0, round(30.0 * f_res, 1), 6.0),
-            (1.0, 10.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 165.0, round(35.0 * f_peak, 1), 2.0, round(30.0 * f_res, 1), 6.0),
+            (1.0, 1.0, "Swelling Clay (High)", True, 18.0, 220.0, 6.0, 45.0, dp_c, wp_c, dr_c, wr_c),
+            (1.0, 2.0, "Swelling Clay (High)", True, 15.0, 200.0, 5.5, 55.0, dp_c, wp_c, dr_c, wr_c),
+            (1.0, 3.0, "Swelling Clay (Medium)", True, 11.0, 170.0, 5.0, 65.0, dp_c, wp_c, dr_c, wr_c),
+            (1.0, 4.0, "Swelling Clay (Medium)", True, 8.0, 145.0, 4.5, 75.0, dp_c, wp_c, dr_c, wr_c),
+            (1.0, 5.0, "Swelling Marl", True, 5.0, 120.0, 4.0, 85.0, dp_m, wp_m, dr_m, wr_m),
+            (1.0, 6.0, "Swelling Marl", True, 3.0, 105.0, 3.5, 95.0, dp_m, wp_m, dr_m, wr_m),
+            (1.0, 7.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 120.0, dp_s, wp_s, dr_s, wr_s),
+            (1.0, 8.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 135.0, dp_s, wp_s, dr_s, wr_s),
+            (1.0, 9.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 150.0, dp_s, wp_s, dr_s, wr_s),
+            (1.0, 10.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 165.0, dp_s, wp_s, dr_s, wr_s),
         )
         return pd.DataFrame.from_records(rows, columns=cols)
 
@@ -451,23 +456,20 @@ def build_swell_preset_df(preset_name, f_peak, f_res):
             round(max(240.0 - i * 14.0, 90.0), 1),
             5.0,
             45.0 + i * 8.0,
-            round(24.0 * f_peak, 1),
-            3.0,
-            round(16.0 * f_res, 1),
-            9.0,
+            dp_c,
+            wp_c,
+            dr_c,
+            wr_c,
         )
         for i in range(10)
     )
     return pd.DataFrame.from_records(rows, columns=cols)
+
+
 st.sidebar.header("1. Pile Geometry & Material")
-pile_mat = st.sidebar.selectbox("Pile Material", ("Concrete", "Steel Pipe (Closed)", "HDPE / Plastic", "Composite / Custom"))
-mat_props = {
-    "Concrete": (30000000, 24.5, 1.0, 1.0),
-    "Steel Pipe (Closed)": (210000000, 35.0, 0.67, 0.76),
-    "HDPE / Plastic": (1500000, 9.5, 0.45, 0.55),
-    "Composite / Custom": (50000000, 22.0, 1.0, 1.0),
-}
-default_E, default_gamma, f_peak, f_res = mat_props.get(pile_mat)
+pile_mat = st.sidebar.selectbox("Pile Material", tuple(MATERIAL_PROPS.keys()))
+default_E = MATERIAL_PROPS[pile_mat]["E"]
+default_gamma = MATERIAL_PROPS[pile_mat]["gamma"]
 E = st.sidebar.number_input("Elastic Modulus E (kPa)", value=default_E, step=1000000)
 gamma_pile = st.sidebar.number_input("Pile Unit Weight γ_pile (kN/m³)", min_value=0.0, max_value=100.0, value=float(default_gamma), step=0.5)
 D = st.sidebar.number_input("Pile Diameter D (m)", min_value=0.2, max_value=3.0, value=0.6, step=0.05)
@@ -497,7 +499,7 @@ soil_preset = st.sidebar.selectbox(
 
 preset_key = f"{pile_mat}_{soil_preset}"
 if "sw_layers_df" not in st.session_state or st.session_state.get("sw_preset_key") != preset_key:
-    st.session_state["sw_layers_df"] = build_swell_preset_df(soil_preset, f_peak, f_res)
+    st.session_state["sw_layers_df"] = build_swell_preset_df(soil_preset, pile_mat)
     st.session_state["sw_preset_key"] = preset_key
 
 st.subheader("1. Lab Swelling Test & Layer Parameters Table (Editable)")
@@ -511,6 +513,7 @@ with btn_c1:
             last_row["Layer Thickness (m)"] = 1.0
             last_row["Bottom Depth (m)"] = round(float(last_row["Bottom Depth (m)"]) + 1.0, 3)
         else:
+            dp_def, wp_def, dr_def, wr_def = get_interface_params(pile_mat, "Dense Sand")
             last_row = {
                 "Layer Thickness (m)": 1.0,
                 "Bottom Depth (m)": 1.0,
@@ -520,11 +523,12 @@ with btn_c1:
                 "Max Swell Pressure σ_swell (kPa)": 0.0,
                 "Peak Swell Disp w_sw_peak (mm)": 1.0,
                 "Initial Lateral Stress σ'h0 (kPa)": 120.0,
-                "Peak Friction δ_peak (°)": round(35.0 * f_peak, 1),
-                "Peak Disp w_peak (mm)": 2.0,
-                "Residual Friction δ_res (°)": round(30.0 * f_res, 1),
-                "Residual Disp w_res (mm)": 6.0,
+                "Peak Friction δ_peak (°)": dp_def,
+                "Peak Disp w_peak (mm)": wp_def,
+                "Residual Friction δ_res (°)": dr_def,
+                "Residual Disp w_res (mm)": wr_def,
             }
+
         st.session_state["sw_layers_df"] = pd.concat([cur_df, pd.DataFrame([last_row])], ignore_index=True)
         st.rerun()
 
@@ -537,7 +541,7 @@ with btn_c2:
 
 with btn_c3:
     if st.button("Reset Preset Profile", use_container_width=True):
-        st.session_state["sw_layers_df"] = build_swell_preset_df(soil_preset, f_peak, f_res)
+        st.session_state["sw_layers_df"] = build_swell_preset_df(soil_preset, pile_mat)
         st.rerun()
 
 st.caption(f"Operator-set Pile Length L = {L_pile:.2f} m. Edit Layer Thickness (m) to update Bottom Depth (m) automatically.")
