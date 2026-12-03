@@ -997,7 +997,7 @@ if len(layers_df) > 0:
     ax_ds.legend(bbox_to_anchor=(1.02, 1.0), loc="upper left", fontsize=8.5, frameon=True)
     plt.tight_layout()
     st.pyplot(fig_ds)
-        st.markdown("---")
+    st.markdown("---")
     st.subheader("5. Export Full Engineering Report to Excel (Print-Ready)")
 
     excel_buffer = io.BytesIO()
