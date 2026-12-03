@@ -933,7 +933,7 @@ if len(layers_df) > 0:
             markersize=8,
             label="10-Step Simulated Test",
         )
-            if len(clean_field) > 0:
+        if len(clean_field) > 0:
             ax_10.plot(
                 clean_field["Measured Head Load P0 (kN)"],
                 clean_field["Measured Head Settlement w0 (mm)"],
