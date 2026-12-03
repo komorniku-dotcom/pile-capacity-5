@@ -534,7 +534,6 @@ def plot_hollow_tension_cross_section(full_soil_df, pile_length_m, D_out, t_wall
     df["Bottom Depth (m)"] = th.cumsum().round(3)
     return df
 
-
 st.sidebar.header("1. Hollow Pile Geometry & Material")
 pile_mat = st.sidebar.selectbox("Pile Material", tuple(MATERIAL_PROPS.keys()), index=1)
 default_E = MATERIAL_PROPS[pile_mat]["E"]
