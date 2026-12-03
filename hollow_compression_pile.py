@@ -879,10 +879,10 @@ if len(layers_df) > 0:
         st.dataframe(sim_h10_df, use_container_width=True, hide_index=True)
 
         fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.2))
-            env_pts = sorted(
-            [(p, w) for p, w in zip(P0_list, w0_tot_list) if p > 0 and w > 0],
-            key=lambda x: x[1],
-        )
+        env_pts = sorted(
+        [(p, w) for p, w in zip(P0_list, w0_tot_list) if p > 0 and w > 0],
+        key=lambda x: x[1],
+    )
         clean_env_p, clean_env_w = [0.0], [0.0]
         for p_v, w_v in env_pts:
         if w_v > clean_env_w[-1] + 0.05:
