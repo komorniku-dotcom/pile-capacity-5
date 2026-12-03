@@ -841,7 +841,7 @@ if len(mesh_df) > 0:
     )
     P0_list, w0_tot_list, w0_el_list, w0_fr_list = [0.0], [0.0], [0.0], [0.0]
     peak_cap = 0.0
-        for wp in np.linspace(0.0001, 0.08, 200):
+    for wp in np.linspace(0.0001, 0.08, 200):
         rb = run_mid_plug_from_plug_disp(
             mesh_df, E, D_out, t_wall, D_open_plug, z_plug, clay_intrusion, H_clay_up, lower_sand_plug, wp, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
         )
