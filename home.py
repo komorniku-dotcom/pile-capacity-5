@@ -1,186 +1,124 @@
 import streamlit as st
 
+st.set_page_config(page_title="Prof. Uri Komornik - Geomechanical Pile Suite", layout="wide")
+
 st.markdown(
     """
     <style>
-    .hero-box {
-        background: linear-gradient(135deg, #f8f9f9 0%, #ebf5fb 100%);
-        border: 1px solid #d6eaf8;
-        border-radius: 12px;
-        padding: 32px 28px;
-        text-align: center;
-        margin-bottom: 24px;
+    html, body, [class*="css"], .stApp, h1, h2, h3, h4, p, label, button, div, span, td, th {
+        font-family: 'Times New Roman', Times, serif !important;
     }
     .hero-name {
-        font-family: 'Times New Roman', Times, serif;
-        font-size: 38px;
+        color: #2e86c1;
+        font-size: 32px;
         font-weight: bold;
-        color: #1b4f72;
-        margin-bottom: 6px;
+        text-align: center;
+        line-height: 1.15;
+        margin-bottom: 4px;
     }
     .hero-title {
-        font-family: 'Times New Roman', Times, serif;
+        color: #1f497d;
         font-size: 22px;
-        color: #2e86c1;
-        font-weight: 600;
+        font-weight: bold;
+        text-align: center;
+        line-height: 1.25;
+        margin-bottom: 6px;
+    }
+    .hero-sub {
+        color: #566573;
+        font-size: 16px;
+        text-align: center;
         margin-bottom: 14px;
     }
-    .hero-desc {
-        font-size: 16px;
-        color: #34495e;
-        max-width: 820px;
-        margin: 0 auto;
-        line-height: 1.6;
-    }
     .module-card {
-        background-color: #ffffff;
-        border: 1px solid #e5e8e8;
-        border-top: 4px solid #2e86c1;
-        border-radius: 8px;
-        padding: 18px;
-        height: 165px;
-        margin-bottom: 10px;
-        box-shadow: 0 2px 5px rgba(0,0,0,0.04);
+        background-color: #f8f9f9;
+        border-left: 4px solid #2e86c1;
+        border-radius: 6px;
+        padding: 14px 18px;
+        margin-bottom: 12px;
     }
     .module-title {
-        font-family: 'Times New Roman', Times, serif;
+        color: #1f497d;
         font-size: 18px;
         font-weight: bold;
-        color: #1f497d;
-        margin-bottom: 8px;
+        margin-bottom: 4px;
     }
-    .module-text {
-        font-size: 14px;
-        color: #566573;
+    .module-desc {
+        color: #2c3e50;
+        font-size: 15px;
         line-height: 1.45;
     }
     </style>
-
-    <div class="hero-box">
-        <div class="hero-name">Prof. Uri Komornik</div>
-        <div class="hero-title">Geomechanical Pile Analysis Suite — Pure Physics-Based Modeling</div>
-        <div class="hero-desc">
-            מערכת הנדסית מתקדמת לניתוח אינטראקציית קרקע-כלונס, עקומות העמסה-שקיעה (Load-Settlement),
-            והתנהגות לא-לינארית של כלונסאות מלאים, חלולים ובקרקעות תופחות — מבוססת פיזיקה טהורה ופרמטרים פרסיומטריים.
-        </div>
+    <div class="hero-name">Prof. Uri Komornik</div>
+    <div class="hero-title">Geomechanical Pile-Soil Interaction &amp; Load Test Analysis Suite</div>
+    <div class="hero-sub">
+        Pressuremeter-Based Load Transfer (t-z &amp; q-w) Formulation with Peak-to-Residual Interface Softening
     </div>
     """,
     unsafe_allow_html=True,
 )
+st.markdown("---")
 
-st.subheader("Select an Analysis Module (בחר מודול חישוב)")
+st.subheader("Analytical Modules Overview")
 
-col1, col2, col3 = st.columns(3)
+col1, col2 = st.columns(2)
 
 with col1:
     st.markdown(
         """
         <div class="module-card">
             <div class="module-title">1. Solid Pile — Compression</div>
-            <div class="module-text">
-                ניתוח כלונס מלא בלחיצה: עקומות גזירה ישירה (τ-Δx), התנגדות קצה (היפרבולית, פרבולית או טבלה), סימולציית 10 מדרגות וייצוא לאקסל.
+            <div class="module-desc">
+                Axial load transfer along layered soil profiles using initial pressuremeter horizontal stress (&sigma;'<sub>h</sub>),
+                peak-to-residual shaft friction (&delta;<sub>peak</sub> &rarr; &delta;<sub>res</sub>), nonlinear base resistance models,
+                and 10-step simulated load testing.
+            </div>
+        </div>
+        <div class="module-card">
+            <div class="module-title">2. Solid Pile — Tension / Uplift</div>
+            <div class="module-desc">
+                Pure-physics uplift analysis accounting for pile self-weight, interface shear mobilization,
+                elastic elongation, pullout capacity evaluation, and 10-increment uplift load test simulation.
+            </div>
+        </div>
+        <div class="module-card">
+            <div class="module-title">6. Pile in Swelling Clays</div>
+            <div class="module-desc">
+                Soil-structure interaction in expansive clay strata, active zone heave uplift forces,
+                anchorage zone resistance, and net axial force / displacement profiles along depth.
             </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    if st.button("Open Solid Compression →", key="btn_m1", use_container_width=True):
-        st.switch_page("app.py")
 
 with col2:
     st.markdown(
         """
         <div class="module-card">
-            <div class="module-title">2. Solid Pile — Tension / Uplift</div>
-            <div class="module-text">
-                ניתוח כלונס מלא במתיחה ושליפה: שקלול משקל עצמי לפי צפיפות החומר (γ), ביטול התנגדות קצה ובדיקת תסבולת שליפה.
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    if st.button("Open Solid Tension →", key="btn_m2", use_container_width=True):
-        st.switch_page("tension_solid_pile.py")
-
-with col3:
-    st.markdown(
-        """
-        <div class="module-card">
             <div class="module-title">3. Hollow Pile — Compression</div>
-            <div class="module-text">
-                כלונס חלול בלחיצה: חישוב חתך טבעתי, בדיקה פיזיקלית של מצב פקוק (Plugged) מול לא-פקוק, וחיכוך פנימי בפקק הקרקע.
+            <div class="module-desc">
+                Open-ended and closed-ended pipe piles evaluating internal soil plug stability,
+                plugged vs. unplugged transition, annular wall stress, and 10-step load testing.
             </div>
         </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    if st.button("Open Hollow Compression →", key="btn_m3", use_container_width=True):
-        st.switch_page("hollow_compression_pile.py")
-
-col4, col5, col6 = st.columns(3)
-
-with col4:
-    st.markdown(
-        """
         <div class="module-card">
-            <div class="module-title">4. Hollow Pile — Tension & Plug</div>
-            <div class="module-text">
-                כלונס חלול בשליפה: התארכות אלסטית של הדופן בלבד, שליטה על תרומת משקל פקק הקרקע ובדיקת החלקת פקק פנימית.
+            <div class="module-title">4. Hollow Pile — Tension &amp; Soil Plug</div>
+            <div class="module-desc">
+                Uplift capacity of open-ended tubular piles evaluating internal plug lifting vs. slippage,
+                wall self-weight, and depth stress distributions.
             </div>
         </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    if st.button("Open Hollow Tension →", key="btn_m4", use_container_width=True):
-        st.switch_page("hollow_tension_pile.py")
-
-with col5:
-    st.markdown(
-        """
         <div class="module-card">
-            <div class="module-title">5. Hollow Pile — Partial Constriction</div>
-            <div class="module-text">
-                כלונס חלול בלחיצה עם הצרה פנימית חלקית בעומק z_plug: בדיקת נעילת ליבת הקרקע מול החלקה דרך ההצרה.
+            <div class="module-title">5. Hollow Pile — Partial Toe Constriction</div>
+            <div class="module-desc">
+                Open-ended piles fitted with a partial toe closure plate or diaphragm, modeling variable aperture
+                ratios, plugging thresholds, and nonlinear base bearing.
             </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    if st.button("Open Partial Constriction →", key="btn_m5", use_container_width=True):
-        st.switch_page("hollow_constricted_compression.py")
-
-with col6:
-    st.markdown(
-        """
-        <div class="module-card">
-            <div class="module-title">6. Pile in Swelling Clays</div>
-            <div class="module-text">
-                ניתוח כלונסאות בחרסית תופחת: השפעת האזור הפעיל (Active Zone), כוחות הרמה (Uplift) ועיגון בשכבות עומק יציבות.
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    if st.button("Open Swelling Clays →", key="btn_m6", use_container_width=True):
-        st.switch_page("swelling_clay_pile.py")
 
 st.markdown("---")
-
-c_info1, c_info2 = st.columns([1.4, 1.0])
-with c_info1:
-    st.markdown("#### Engineering Capabilities & Workflow")
-    st.markdown(
-        """
-        * **Pure Physics Approach:** חישוב אינטראקציה מלא ללא מקדמי הפחתה אמפיריים שרירותיים.
-        * **10-Step Instrumented Load Test Simulation:** הדמיית ניסוי העמסה ב-10 מדרגות והשוואה ישירה למדידות שדה.
-        * **Print-Ready Excel Reports:** הפקת דוח הנדסי מלא הכולל טבלאות נתונים וגרפים מוטמעים בלחיצת כפתור.
-        """
-    )
-
-with c_info2:
-    st.markdown("#### Licensing & Professional Contact")
-    st.info(
-        "**Komornik Soil Engineering**\n\n"
-        "לשאלות מקצועיות, שיתופי פעולה או רישוי מסחרי למערכת:\n"
-        "ניתן לפנות ישירות לפרופ' אורי קומורניק."
-    )
+st.info("Select any module from the left navigation sidebar to configure pile geometry, soil stratigraphy, and run simulations or export print-ready Excel reports.")
