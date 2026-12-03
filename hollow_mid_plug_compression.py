@@ -905,3 +905,225 @@ if len(mesh_df) > 0:
 
     with c_comb:
         fig_c, ax_l = plt.subplots(figsize=(6.8, 5.4))
+    st.markdown("---")
+    st.subheader("2A. Mid-Depth Plug Load-Settlement Curve")
+    fig_ls, ax_a = plt.subplots(figsize=(10.5, 4.8))
+    ax_a.plot(w0_tot_list, P0_list, label="Model: Total Head Settlement (w_total)", color="#1f497d", linewidth=2.4)
+    ax_a.plot(w0_el_list, P0_list, "--", label="Model: Elastic Wall Shortening (w_elastic)", color="#2e75b6")
+    ax_a.plot(w0_fr_list, P0_list, "-.", label="Model: Shaft & Mid-Plug Settlement (w_fric + w_plug)", color="#e67e22")
+    ax_a.axhline(peak_cap, color="green", linestyle=":", label=f"Ultimate Capacity ({peak_cap:.0f} kN)")
+    ax_a.scatter([w0_ev], [p0_ev], color="red", s=80, zorder=6, label="Current Evaluation Point")
+    ax_a.set_ylim(0, max(P_max_user, peak_cap) * 1.08)
+    ax_a.set_xlim(0, 60)
+    ax_a.set_xlabel("Pile Head Settlement w0 (mm)", fontname="Times New Roman", fontweight="bold")
+    ax_a.set_ylabel("Pile Head Load P0 (kN)", fontname="Times New Roman", fontweight="bold")
+    ax_a.set_title("Mid-Depth Plugged Hollow Pile Load-Settlement Curve", fontname="Times New Roman", fontweight="bold")
+    ax_a.grid(True, linestyle="--", alpha=0.5)
+    ax_a.legend(fontsize=8.5)
+    plt.tight_layout()
+    st.pyplot(fig_ls)
+
+    st.markdown("---")
+    st.subheader("2B. 10-Increment Simulated Load Test (Mid-Depth Plugged Pile)")
+    col_sim1, _ = st.columns([1.2, 1.8])
+    with col_sim1:
+        sim_max_load = st.number_input(
+            "Enter Maximum Load for 10-Step Simulation (kN):",
+            min_value=50.0,
+            max_value=50000.0,
+            value=min(round(peak_cap * 1.05, -1) if peak_cap > 100 else float(P_max_user), float(P_max_user)),
+            step=100.0,
+            key="sim_hmp_max_input",
+        )
+    run_10_steps_btn = st.button("Run 10-Step Mid-Plug Load Test Simulation", type="primary")
+    fig_10_for_excel = None
+    fig_10w_for_excel = None
+
+    if run_10_steps_btn or "sim_hmp10_df" in st.session_state:
+        step_loads = np.linspace(0.0, sim_max_load, 11)
+        sim_records, step_profiles = [], []
+
+        for step_idx, p_req in enumerate(step_loads):
+            if p_req <= P_thresh_plug:
+                res_s = run_mid_plug_partial(mesh_df, E, D_out, t_wall, D_open_plug, z_plug, clay_intrusion, H_clay_up, lower_sand_plug, p_req)
+                failed_step = False
+            else:
+                lw, hw = 0.0, 0.08
+                for _ in range(55):
+                    mw = 0.5 * (lw + hw)
+                    rt = run_mid_plug_from_plug_disp(
+                        mesh_df, E, D_out, t_wall, D_open_plug, z_plug, clay_intrusion, H_clay_up, lower_sand_plug, mw, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
+                    )
+                    if float(rt[4].item(0)) < p_req:
+                        lw = mw
+                    else:
+                        hw = mw
+                res_s = run_mid_plug_from_plug_disp(
+                    mesh_df, E, D_out, t_wall, D_open_plug, z_plug, clay_intrusion, H_clay_up, lower_sand_plug, 0.5 * (lw + hw), base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
+                )
+                failed_step = p_req > float(res_s[4].item(0)) + 5.0
+
+            d_s, wt_s, we_s, _, Pn_s = res_s[0], res_s[1], res_s[2], res_s[3], res_s[4]
+            p_act = float(Pn_s.item(0))
+            wt_mm = float(wt_s.item(0) * 1000.0)
+            we_mm = float(we_s.item(0) * 1000.0)
+            st_msg = "OK (Upper Friction)" if p_req <= P_thresh_plug else ("Failure!" if failed_step else str(res_s[15]))
+
+            sim_records.append({
+                "Step": step_idx,
+                "Target Load (kN)": round(float(p_req), 1),
+                "Achieved Load P0 (kN)": round(p_act, 1),
+                "Head Settlement w0 (mm)": round(wt_mm, 2),
+                "Elastic Shortening (mm)": round(we_mm, 2),
+                "Mid-Plug Load P_plug (kN)": round(float(res_s[13]), 1),
+                "Skirt Load P_skirt (kN)": round(float(res_s[14]), 1),
+                "Status": st_msg,
+            })
+
+            if not failed_step:
+                step_profiles.append({
+                    "step": step_idx,
+                    "P0": p_act,
+                    "depths": d_s,
+                    "w_mm": wt_s * 1000.0,
+                    "P_kN": Pn_s,
+                })
+
+        st.session_state["sim_hmp10_df"] = pd.DataFrame(sim_records)
+        sim_hmp10_df = st.session_state["sim_hmp10_df"]
+        st.dataframe(sim_hmp10_df, use_container_width=True, hide_index=True)
+
+        fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.0))
+        env_pts = sorted([(p, w) for p, w in zip(P0_list, w0_tot_list) if p > 0 and w > 0], key=lambda x: x[1])
+        clean_p, clean_w = [0.0], [0.0]
+        for pv, wv in env_pts:
+            if wv > clean_w[-1] + 0.05:
+                clean_p.append(pv)
+                clean_w.append(wv)
+        ax_10.plot(clean_p, clean_w, color="#7f8c8d", linestyle="--", linewidth=1.8, label="Theoretical Model Envelope")
+        ax_10.plot(
+            sim_hmp10_df["Achieved Load P0 (kN)"],
+            sim_hmp10_df["Head Settlement w0 (mm)"],
+            "s-",
+            color="#d35400",
+            linewidth=2.5,
+            markersize=8,
+            label="10-Step Simulated Test",
+        )
+        max_y_10 = max(float(sim_hmp10_df["Head Settlement w0 (mm)"].max()) * 1.15, 60.0)
+        ax_10.set_ylim(max_y_10, 0)
+        ax_10.set_xlim(0, max(float(sim_hmp10_df["Achieved Load P0 (kN)"].max()) * 1.15, 200.0))
+        ax_10.set_xlabel("Pile Head Load P0 (kN)", fontsize=11, fontweight="bold", fontname="Times New Roman")
+        ax_10.set_ylabel("Pile Head Settlement w0 (mm)", fontsize=11, fontweight="bold", fontname="Times New Roman")
+        ax_10.set_title("10-Step Simulated Mid-Depth Plugged Pile Load Test", fontsize=12, fontweight="bold", fontname="Times New Roman")
+        ax_10.grid(True, linestyle="--", alpha=0.5)
+        ax_10.legend(fontsize=9.5, loc="lower left")
+        plt.tight_layout()
+        st.pyplot(fig_10)
+        fig_10_for_excel = fig_10
+    st.markdown("---")
+    st.subheader("3. Export Full Mid-Depth Plug Pile Report to Excel (Print-Ready)")
+
+    excel_buffer = io.BytesIO()
+    with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
+        workbook = writer.book
+
+        summary_rows = (
+            ("Analysis Mode", "Hollow Pile with Mid-Depth Plug & Clay Intrusion"),
+            ("Pile Material", pile_mat),
+            ("Elastic Modulus E (kPa)", f"{E:,.0f}"),
+            ("Outer Diameter D_out (m)", f"{D_out:.3f}"),
+            ("Wall Thickness t_wall (mm)", f"{t_wall_mm:.1f}"),
+            ("Total Pile Length L (m)", f"{L_pile:.2f}"),
+            ("Mid-Depth Plug Elevation z_plug (m)", f"{z_plug:.2f}"),
+            ("Plug Aperture Diameter D_open (m)", f"{D_open_eff:.3f}"),
+            ("Plug Closure Ratio (%)", f"{closure_ratio:.1f}%"),
+            ("Upper Clay Intrusion Height (m)", f"{H_clay_up:.2f}" if clay_intrusion else "0.00 (None)"),
+            ("Active Mid-Plug State", plug_st),
+            ("Evaluation Head Load P0 (kN)", f"{p0_ev:,.1f}"),
+            ("Mid-Plug Bearing Load P_plug (kN)", f"{P_plug_b:,.1f}"),
+            ("Lower Skirt Load P_skirt (kN)", f"{P_sk_req:,.1f}"),
+            ("Total Head Settlement w0 (mm)", f"{w0_ev:.2f}"),
+            ("Ultimate Capacity P_ult (kN)", f"{peak_cap:,.1f}"),
+        )
+        summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
+        summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
+
+        export_seg_df = pd.DataFrame({
+            "Segment": range(1, len(mesh_df) + 1),
+            "Soil Type": mesh_df["Soil Type"],
+            "Depth (m)": [f"{depths[i]:.2f} - {depths[i+1]:.2f}" for i in range(len(mesh_df))],
+            "Displacement Top (mm)": w_tot_n[:-1] * 1000.0,
+            "Mobilized Shear (kPa)": t_mob_s,
+            "Outer Friction (kN)": F_out_s,
+            "Inner Friction (kN)": F_in_s,
+            "Axial Load Top (kN)": P_n[:-1],
+            "State": state_s,
+        })
+        export_seg_df.to_excel(writer, sheet_name="Summary & Results", startrow=21, index=False)
+
+        ws_res = writer.sheets["Summary & Results"]
+        prof_fmt = workbook.add_format({"bold": True, "font_size": 16, "font_color": "#2e86c1", "font_name": "Times New Roman"})
+        title_fmt = workbook.add_format({"bold": True, "font_size": 13, "font_color": "#1f497d", "font_name": "Times New Roman"})
+
+        ws_res.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+        ws_res.write(1, 0, "Mid-Depth Plugged Hollow Pile Geomechanical Report", title_fmt)
+        ws_res.set_column("A:B", 34)
+        ws_res.set_column("C:I", 16)
+        ws_res.set_landscape()
+        ws_res.fit_to_pages(1, 0)
+
+        full_soil_df.to_excel(writer, sheet_name="Soil Input Data", startrow=2, index=False)
+        ws_in = writer.sheets["Soil Input Data"]
+        ws_in.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+        ws_in.write(1, 0, "Input Soil Profile & Pressuremeter Parameters", title_fmt)
+
+        curve_df = pd.DataFrame({
+            "Head Load P0 (kN)": P0_list,
+            "Total Head Settlement w0 (mm)": w0_tot_list,
+            "Elastic Shortening (mm)": w0_el_list,
+            "Shaft & Mid-Plug Settlement (mm)": w0_fr_list,
+        })
+        curve_df.to_excel(writer, sheet_name="Load-Settlement Curve", startrow=2, index=False)
+        ws_curve = writer.sheets["Load-Settlement Curve"]
+        ws_curve.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+        ws_curve.write(1, 0, "Calculated Mid-Depth Plug Load-Settlement Curve", title_fmt)
+        ws_curve.set_column("A:D", 26)
+
+        if "sim_hmp10_df" in st.session_state:
+            st.session_state["sim_hmp10_df"].to_excel(writer, sheet_name="10-Step Load Sim", startrow=2, index=False)
+            ws_sim = writer.sheets["10-Step Load Sim"]
+            ws_sim.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+            ws_sim.write(1, 0, "10-Increment Simulated Mid-Plug Pile Load Test", title_fmt)
+            ws_sim.set_column("A:H", 20)
+
+        ws_charts = workbook.add_worksheet("Engineering Charts")
+        ws_charts.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+        ws_charts.write(1, 0, "Mid-Depth Plugged Pile Graphical Output", title_fmt)
+        ws_charts.set_landscape()
+        ws_charts.fit_to_pages(1, 4)
+
+        chart_list = [(fig_c, "A4", 0.62), (fig_ls, "A30", 0.62)]
+        if fig_10_for_excel is not None:
+            chart_list.append((fig_10_for_excel, "A56", 0.62))
+
+        for idx_c, (fig_obj, cell_pos, scale_val) in enumerate(chart_list):
+            img_buf = io.BytesIO()
+            fig_obj.savefig(img_buf, format="png", dpi=180, bbox_inches="tight")
+            img_buf.seek(0)
+            ws_charts.insert_image(
+                cell_pos,
+                f"chart_hmp_{idx_c}.png",
+                {
+                    "image_data": img_buf,
+                    "x_scale": scale_val,
+                    "y_scale": scale_val,
+                },
+            )
+
+    st.download_button(
+        label="Download Full Mid-Depth Plug Pile Excel Report (.xlsx)",
+        data=excel_buffer.getvalue(),
+        file_name=f"Hollow_MidPlug_Pile_D{D_out}_zplug{z_plug}m_L{L_pile}m.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
