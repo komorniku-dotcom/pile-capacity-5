@@ -127,4 +127,59 @@ with col2:
         unsafe_allow_html=True,
     )
 
-st.info("Select any module from the left navigation sidebar to configure pile geometry, soil stratigraphy, and run simulations or export print-ready Excel reports.")
+st.markdown("---")
+
+st.markdown(
+    """
+    <div style="font-family: 'Times New Roman', Times, serif; color: #1b2631; line-height: 1.55; padding: 10px 4px;">
+      <h2 style="font-family: 'Times New Roman', Times, serif; color: #1f497d; font-size: 22px; font-weight: bold; border-bottom: 1.5px solid #2e86c1; padding-bottom: 6px; margin-bottom: 14px;">
+        Methodological Framework: Known Head-Load Top-Down Soil–Pile Interaction
+      </h2>
+
+      <h3 style="font-family: 'Times New Roman', Times, serif; color: #2e86c1; font-size: 18px; font-weight: bold; margin-top: 14px; margin-bottom: 8px;">
+        1. Boundary-Value Consistency: Known Head-Load Integration vs. Toe-Displacement Guessing
+      </h3>
+      <p style="font-family: 'Times New Roman', Times, serif; font-size: 16px; text-align: justify; margin-bottom: 14px;">
+        A fundamental departure of the <strong>Komornik Geomechanical Pile Model</strong> from classical <em>T–z</em> methods (e.g., Randolph &amp; Wroth, Fleming) lies in respecting the true physical boundary condition of a loaded foundation. Classical bottom-up algorithms begin by <strong>guessing an arbitrary toe displacement (&Delta;z<sub>N</sub>)</strong> and integrating upward to back-calculate an unknown head load—an approach that artificially forces base movement from the onset of loading and fails to represent partial shaft mobilization under working loads. In contrast, our formulation begins directly at the <strong>known physical boundary condition at the pile head—the applied axial load P<sub>0</sub></strong>—and integrates <strong>top-down</strong> along the shaft. Physics alone governs the exact active penetration depth (z<sub>active</sub> &le; L) where mobilized interface shear balances P<sub>0</sub>; as long as shaft friction suffices, the pile toe remains completely unstressed and stationary (P<sub>base</sub> = 0, w<sub>base</sub> = 0), matching instrumented field load test observations without reliance on arbitrary toe-displacement assumptions.
+      </p>
+
+      <h3 style="font-family: 'Times New Roman', Times, serif; color: #2e86c1; font-size: 18px; font-weight: bold; margin-top: 16px; margin-bottom: 8px;">
+        2. Comparative Assessment: Komornik Geomechanical Model vs. Classical T–z Method
+      </h3>
+      <table style="width: 100%; border-collapse: collapse; font-family: 'Times New Roman', Times, serif; font-size: 15px; margin-top: 8px; margin-bottom: 16px;">
+        <thead>
+          <tr style="background-color: #f2f4f4; color: #1f497d; border-top: 2px solid #1f497d; border-bottom: 1.5px solid #1f497d;">
+            <th style="padding: 10px; text-align: left; width: 22%;">Comparison Criterion</th>
+            <th style="padding: 10px; text-align: left; width: 39%;">Classical T–z Model (Randolph &amp; Wroth / Fleming)</th>
+            <th style="padding: 10px; text-align: left; width: 39%;">Komornik Geomechanical Suite</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr style="border-bottom: 1px solid #d5d8dc;">
+            <td style="padding: 10px; font-weight: bold;">Physical Solution Direction</td>
+            <td style="padding: 10px;"><strong>Bottom-Up Guessing:</strong> Assumes an arbitrary toe displacement and integrates upward, forcing base mobilization under low service loads.</td>
+            <td style="padding: 10px;"><strong>Two-Stage Top-Down:</strong> Starts from the known applied head load (P<sub>0</sub>) and determines exact load-penetration depth while w<sub>base</sub> = 0.</td>
+          </tr>
+          <tr style="border-bottom: 1px solid #d5d8dc;">
+            <td style="padding: 10px; font-weight: bold;">Input Soil Basis</td>
+            <td style="padding: 10px;">Relies on shear modulus (G) estimated from indirect empirical correlations (SPT/CPT) sensitive to installation disturbance.</td>
+            <td style="padding: 10px;">Anchored directly to <strong>in-situ pressuremeter horizontal stress (&sigma;'<sub>h</sub>)</strong> and layer-specific <strong>direct shear laws (&tau;–&Delta;x)</strong>.</td>
+          </tr>
+          <tr style="border-bottom: 1px solid #d5d8dc;">
+            <td style="padding: 10px; font-weight: bold;">Post-Peak Behavior</td>
+            <td style="padding: 10px;">Uses monotonic springs (elastic or hyperbolic) incapable of capturing interface strength degradation after peak displacement.</td>
+            <td style="padding: 10px;">Explicitly models <strong>Elastic &rarr; Softening &rarr; Residual (&delta;<sub>peak</sub> &rarr; &delta;<sub>res</sub>)</strong> transitions, capturing progressive failure.</td>
+          </tr>
+          <tr style="border-bottom: 2px solid #1f497d;">
+            <td style="padding: 10px; font-weight: bold;">Geometry &amp; Soil Mechanisms</td>
+            <td style="padding: 10px;">Primarily restricted to standard solid circular piles under axial compression.</td>
+            <td style="padding: 10px;">Models <strong>hollow piles, soil plugs, partial toe constriction, uplift/tension, and swelling clays</strong> with wetting fronts and sleeves.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown("---")
