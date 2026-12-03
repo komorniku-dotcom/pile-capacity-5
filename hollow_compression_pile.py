@@ -933,11 +933,27 @@ if len(layers_df) > 0:
             markersize=8,
             label="10-Step Simulated Test",
         )
-        if len(clean_field) > 0:
+            if len(clean_field) > 0:
             ax_10.plot(
                 clean_field["Measured Head Load P0 (kN)"],
                 clean_field["Measured Head Settlement w0 (mm)"],
                 "o-",
+                color="#8e44ad",
+                linewidth=2.2,
+                markersize=7,
+                label="Field Load Test (Measured)",
+            )
+        ax_10.set_ylim(60, 0)
+        ax_10.set_xlim(0, max(float(sim_h10_df["Achieved Load P0 (kN)"].max()) * 1.15, 200.0))
+        ax_10.set_xlabel("Pile Head Load P0 (kN)", fontsize=11, fontweight="bold", fontname="Times New Roman")
+        ax_10.set_ylabel("Pile Head Settlement w0 (mm)", fontsize=11, fontweight="bold", fontname="Times New Roman")
+        ax_10.set_title("10-Step Simulated Hollow Pile Load Test vs. Field Data", fontsize=12.5, fontweight="bold", fontname="Times New Roman")
+        ax_10.grid(True, linestyle="--", alpha=0.5)
+        ax_10.legend(fontsize=9.5, loc="lower left", frameon=True)
+        plt.tight_layout()
+        st.pyplot(fig_10)
+        fig_10_for_excel = fig_10
+
         if len(step_profiles) > 0:
             st.markdown("#### Depth Profiles Across Pre-Failure Load Steps (Including Pile Toe)")
             col_10w, col_10s = st.columns(2)
