@@ -1,0 +1,131 @@
+import numpy as np
+import pandas as pd
+
+# ==============================================================================
+# CENTRAL INTERFACE DIRECT SHEAR LIBRARY (PRELIMINARY LITERATURE DEFAULTS)
+# Anchored to sigma_n = 100 kPa direct shear curves: delta = arctan(tau / sigma_n)
+# ==============================================================================
+
+SOIL_COLORS = {
+    "Fill": "#d5d8dc",
+    "Silt": "#d4efdf",
+    "Marl": "#fcf3cf",
+    "Loose Sand": "#f9e79f",
+    "Dense Sand": "#f5b041",
+    "Clay": "#d98880",
+    "Kurkar": "#d7bde2",
+    "Rock": "#aeb6bf",
+}
+
+MATERIAL_PROPS = {
+    "Concrete": {"E": 30000000, "gamma": 24.5},
+    "Rough Steel": {"E": 210000000, "gamma": 78.5},
+    "Smooth Steel": {"E": 210000000, "gamma": 78.5},
+    "Wood": {"E": 11000000, "gamma": 8.0},
+    "HDPE Plastic": {"E": 1500000, "gamma": 9.5},
+}
+
+# Tuple format: (delta_peak_deg, w_peak_mm, delta_res_deg, w_res_mm)
+INTERFACE_SHEAR_DB = {
+    "Concrete": {
+        "Dense Sand": (38.0, 2.5, 31.8, 12.0),
+        "Loose Sand": (31.0, 3.5, 29.0, 10.0),
+        "Clay": (25.6, 5.0, 20.8, 12.0),
+        "Marl": (29.5, 3.5, 23.0, 10.0),
+        "Silt": (27.5, 4.0, 23.5, 10.0),
+        "Fill": (25.0, 4.0, 24.0, 9.0),
+        "Kurkar": (39.0, 2.0, 33.0, 10.0),
+        "Rock": (42.0, 1.5, 36.0, 8.0),
+    },
+    "Rough Steel": {
+        "Dense Sand": (31.8, 2.5, 27.5, 12.0),
+        "Loose Sand": (26.5, 3.5, 24.5, 10.0),
+        "Clay": (19.8, 4.5, 16.2, 12.0),
+        "Marl": (23.5, 3.5, 19.0, 10.0),
+        "Silt": (22.0, 4.0, 18.5, 10.0),
+        "Fill": (20.5, 4.0, 19.0, 9.0),
+        "Kurkar": (33.0, 2.0, 28.5, 10.0),
+        "Rock": (35.0, 1.5, 30.0, 8.0),
+    },
+    "Smooth Steel": {
+        "Dense Sand": (23.7, 1.5, 21.8, 12.0),
+        "Loose Sand": (20.5, 2.0, 19.5, 10.0),
+        "Clay": (19.8, 4.5, 16.2, 12.0),
+        "Marl": (19.0, 2.5, 16.5, 10.0),
+        "Silt": (18.5, 2.5, 16.5, 10.0),
+        "Fill": (17.5, 3.0, 16.5, 9.0),
+        "Kurkar": (25.0, 1.5, 22.5, 10.0),
+        "Rock": (27.0, 1.2, 24.0, 8.0),
+    },
+    "Wood": {
+        "Dense Sand": (34.2, 3.0, 29.2, 12.0),
+        "Loose Sand": (28.5, 3.8, 26.5, 10.0),
+        "Clay": (23.3, 5.5, 19.3, 12.0),
+        "Marl": (26.5, 4.0, 21.5, 10.0),
+        "Silt": (25.0, 4.2, 21.5, 10.0),
+        "Fill": (23.0, 4.5, 21.5, 9.0),
+        "Kurkar": (35.5, 2.5, 30.5, 10.0),
+        "Rock": (37.5, 2.0, 32.0, 8.0),
+    },
+    "HDPE Plastic": {
+        "Dense Sand": (18.8, 1.5, 17.2, 12.0),
+        "Loose Sand": (16.5, 2.0, 15.5, 10.0),
+        "Clay": (14.6, 4.0, 12.4, 12.0),
+        "Marl": (15.5, 2.5, 13.5, 10.0),
+        "Silt": (15.0, 2.5, 13.5, 10.0),
+        "Fill": (14.0, 3.0, 13.0, 9.0),
+        "Kurkar": (20.0, 1.5, 18.0, 10.0),
+        "Rock": (22.0, 1.2, 19.5, 8.0),
+    },
+}
+
+
+def get_interface_params(material_name, soil_type):
+    mat_dict = INTERFACE_SHEAR_DB.get(material_name, INTERFACE_SHEAR_DB["Concrete"])
+    return mat_dict.get(soil_type, mat_dict["Dense Sand"])
+
+
+def build_layered_profile_df(preset_name, material_name):
+    cols = (
+        "Layer Thickness (m)",
+        "Bottom Depth (m)",
+        "Soil Type",
+        "Initial Pressuremeter σ'h (kPa)",
+        "Peak Friction δ_peak (°)",
+        "Peak Disp w_peak (mm)",
+        "Residual Friction δ_res (°)",
+        "Residual Disp w_res (mm)",
+    )
+    if preset_name == "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)":
+        stratigraphy = (
+            (1.0, 1.0, "Fill", 40.0),
+            (1.0, 2.0, "Fill", 45.0),
+            (1.0, 3.0, "Silt", 55.0),
+            (1.0, 4.0, "Silt", 65.0),
+            (1.0, 5.0, "Marl", 85.0),
+            (1.0, 6.0, "Marl", 95.0),
+            (1.0, 7.0, "Clay", 105.0),
+            (1.0, 8.0, "Dense Sand", 130.0),
+            (1.0, 9.0, "Dense Sand", 145.0),
+            (1.0, 10.0, "Dense Sand", 160.0),
+        )
+        rows = []
+        for th, z_bot, s_type, sig_h in stratigraphy:
+            dp, wp, dr, wr = get_interface_params(material_name, s_type)
+            rows.append((th, z_bot, s_type, sig_h, dp, wp, dr, wr))
+        return pd.DataFrame.from_records(rows, columns=cols)
+
+    stress_map = {
+        "Dense Sand": (80.0, 10.0),
+        "Loose Sand": (50.0, 5.0),
+        "Marl": (75.0, 8.0),
+        "Silt": (55.0, 6.0),
+        "Clay": (60.0, 5.0),
+    }
+    s0, ds = stress_map.get(preset_name, (80.0, 10.0))
+    dp, wp, dr, wr = get_interface_params(material_name, preset_name)
+    rows = tuple(
+        (1.0, float(i + 1), preset_name, s0 + i * ds, dp, wp, dr, wr)
+        for i in range(10)
+    )
+    return pd.DataFrame.from_records(rows, columns=cols)
