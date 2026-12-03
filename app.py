@@ -828,7 +828,7 @@ if len(layers_df) > 0:
         sim_10_df = st.session_state["sim_10_df"]
         st.dataframe(sim_10_df, use_container_width=True, hide_index=True)
 
-                fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.2))
+        fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.2))
         env_pts = [(p, w) for p, w in zip(P0_list, w0_tot_list) if not (p == 0 and w > 0) and not (w == 0 and p > 0)]
         ax_10.plot([x[0] for x in env_pts], [x[1] for x in env_pts], color="#7f8c8d", linestyle="--", linewidth=1.8, label="Theoretical Model Envelope (Continuous)")
         ax_10.plot(
