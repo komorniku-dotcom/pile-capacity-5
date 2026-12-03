@@ -198,7 +198,7 @@ def run_mid_plug_partial(mesh_df, E, D_out, t_wall, D_open_plug, z_plug, clay_in
             w_curr = max(w_curr - (P_avg * dz_s) / (E * A_wall_shaft), 0.0)
             P_curr = P_next
 
-        if P_curr > 1e-4 or w_curr > 1e-6:
+        if P_curr > 1e-4:
             low_w = mid_w
         else:
             high_w = mid_w
