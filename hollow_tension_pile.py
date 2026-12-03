@@ -525,7 +525,7 @@ def plot_hollow_tension_cross_section(full_soil_df, pile_length_m, D_out, t_wall
 
     plt.tight_layout()
     return fig
-    def sync_depths_and_thickness(df):
+def sync_depths_and_thickness(df):
     df = df.copy().reset_index(drop=True)
     if len(df) == 0:
         return df
