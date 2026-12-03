@@ -13,24 +13,31 @@ plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
 st.markdown(
     """
     <style>
-    h1, h2, h3, .stSubheader, .prof-header {
+    html, body, [class*="css"], .stApp, h1, h2, h3, h4, p, label, button, input, select, textarea, .stSubheader, .prof-header, .sub-title {
         font-family: 'Times New Roman', Times, serif !important;
     }
     .prof-header {
         color: #2e86c1;
-        font-size: 32px;
+        font-size: 26px;
         font-weight: bold;
         text-align: center;
-        margin-bottom: 6px;
-        letter-spacing: 0.5px;
+        line-height: 1.15;
+        margin-bottom: 2px;
+    }
+    .sub-title {
+        color: #1f497d;
+        font-size: 20px;
+        font-weight: bold;
+        text-align: center;
+        line-height: 1.2;
+        margin-bottom: 8px;
     }
     </style>
     <div class="prof-header">Prof. Uri Komornik</div>
+    <div class="sub-title">Pile Geomechanical Model — Swelling Clays, Wetting Front &amp; Plastic Sleeve</div>
     """,
     unsafe_allow_html=True,
 )
-
-st.title("Pile Geomechanical Model (Swelling Clays) - Lab Swell Curve, Wetting Front & Sleeve")
 st.markdown("---")
 
 SOIL_COLORS = {
@@ -46,7 +53,6 @@ SOIL_COLORS = {
 
 
 def calc_shear_stress(w, t_peak, t_res, w_p, w_r):
-    """Signed interface shear stress (positive = upward pull on pile, negative = downward anchor resistance)."""
     w_abs = abs(w)
     if w_abs <= 1e-9 or t_peak <= 0:
         return 0.0, "No Relative Disp"
@@ -60,17 +66,10 @@ def calc_shear_stress(w, t_peak, t_res, w_p, w_r):
 
 
 def calc_swell_development(moisture_progress, dh_max_m, sig_swell_max, w_swell_peak_m):
-    """
-    Computes mobilized free soil swell (dh_mob) and mobilized swelling lateral/uplift stress (sig_mob)
-    as a function of moisture/time progression (0 to 1):
-    Rises smoothly up to peak swelling stress and plateaus at maximum free swell height dh_max.
-    """
     p = min(max(moisture_progress, 0.0), 1.0)
     if p <= 1e-6 or dh_max_m <= 0:
         return 0.0, 0.0
-    # Hyperbolic / S-curve rise with moisture content over time reaching plateau at dh_max
     dh_mob = dh_max_m * (1.0 - np.exp(-4.5 * p)) / (1.0 - np.exp(-4.5))
-    # Stress rises to peak around w_swell_peak_m and stabilizes
     ratio_w = dh_mob / max(w_swell_peak_m, 1e-5)
     if ratio_w <= 1.0:
         sig_mob = sig_swell_max * (2.0 * ratio_w - (ratio_w ** 2))
@@ -79,11 +78,41 @@ def calc_swell_development(moisture_progress, dh_max_m, sig_swell_max, w_swell_p
     return float(dh_mob), float(sig_mob)
 
 
+def slice_layers_to_pile_length(raw_layers_df, L_pile):
+    rows = []
+    z_prev = 0.0
+    for i in range(len(raw_layers_df)):
+        row = raw_layers_df.iloc[i].to_dict()
+        z_bot = float(row["Bottom Depth (m)"])
+        orig_dz = max(z_bot - z_prev, 0.01)
+        orig_dh = float(row["Max Free Swell Δh_max (mm)"])
+        if z_prev >= L_pile - 1e-6:
+            break
+        if z_bot > L_pile + 1e-6:
+            new_dz = L_pile - z_prev
+            row["Bottom Depth (m)"] = round(L_pile, 3)
+            row["Layer Thickness (m)"] = round(new_dz, 3)
+            row["Max Free Swell Δh_max (mm)"] = round(orig_dh * (new_dz / orig_dz), 3)
+            rows.append(row)
+            z_prev = L_pile
+            break
+        row["Layer Thickness (m)"] = round(orig_dz, 3)
+        rows.append(row)
+        z_prev = z_bot
+
+    if len(rows) > 0 and z_prev < L_pile - 1e-6:
+        ext_row = rows[-1].copy()
+        prev_dz = max(float(ext_row["Layer Thickness (m)"]), 0.01)
+        add_dz = L_pile - z_prev
+        ext_row["Layer Thickness (m)"] = round(add_dz, 3)
+        ext_row["Bottom Depth (m)"] = round(L_pile, 3)
+        ext_row["Max Free Swell Δh_max (mm)"] = round(float(ext_row["Max Free Swell Δh_max (mm)"]) * (add_dz / prev_dz), 3)
+        rows.append(ext_row)
+
+    return pd.DataFrame(rows).reset_index(drop=True)
+
+
 def build_swell_mesh(layers_df, z_wet, z_sleeve):
-    """
-    Splits soil layers at exact boundaries z_wet (wetting front) and z_sleeve (plastic isolation sleeve)
-    so each segment has uniform wetting and sleeve conditions.
-    """
     split_depths = set()
     if z_wet > 1e-4:
         split_depths.add(round(float(z_wet), 4))
@@ -107,26 +136,16 @@ def build_swell_mesh(layers_df, z_wet, z_sleeve):
             sub_dz = sub_bot - sub_top
             r_sub = base_row.copy()
             r_sub["Bottom Depth (m)"] = round(sub_bot, 4)
-            # Proportional max swell height for split sub-layer
+            r_sub["Layer Thickness (m)"] = round(sub_dz, 4)
             r_sub["Max Free Swell Δh_max (mm)"] = orig_dh_max * (sub_dz / orig_dz)
             rows.append(r_sub)
 
         z_prev = z_bot
 
     return pd.DataFrame(rows).reset_index(drop=True)
-
-
 def solve_swelling_pile_equilibrium(
     mesh_df, E, D, gamma_pile, P0_service, z_wet, z_sleeve, moisture_progress
 ):
-    """
-    Solves full vertical force and displacement equilibrium of a pile in swelling clay:
-    1. Free soil upward heave profile w_soil(z) is integrated from bottom up for wetted swelling layers (z <= z_wet).
-    2. Above z_sleeve (z <= z_sleeve), plastic sleeve eliminates interface shear (tau = 0).
-    3. Below z_sleeve, relative displacement dw_rel = w_soil(z) - w_pile(z) drives upward pull (where w_soil > w_pile)
-       and downward anchor resistance (where w_pile > w_soil).
-    4. Bisection finds head displacement w0 such that axial load at pile toe P(L) = 0 (pure uplift/anchor balance).
-    """
     A = np.pi * (D ** 2) / 4.0
     U = np.pi * D
     n_s = len(mesh_df)
@@ -175,15 +194,11 @@ def solve_swelling_pile_equilibrium(
             t_peak_seg[i] = sig_h_eff_seg[i] * np.tan(np.radians(d_peak))
             t_res_seg[i] = sig_h_eff_seg[i] * np.tan(np.radians(d_res))
 
-    # Free-field soil upward heave at each node (integrated bottom-up; zero at base)
     w_soil_node = np.zeros(n_s + 1)
     for i in range(n_s - 1, -1, -1):
         w_soil_node[i] = w_soil_node[i + 1] + dh_seg_m[i]
 
     def integrate_from_head(w0_up_m):
-        # Sign convention:
-        # w_pile > 0 means upward heave displacement (m)
-        # P_node > 0 means COMPRESSION (kN); P_node < 0 means TENSION (kN)
         w_pile = np.zeros(n_s + 1)
         P_node = np.zeros(n_s + 1)
         t_mob = np.zeros(n_s)
@@ -200,13 +215,12 @@ def solve_swelling_pile_equilibrium(
             dW = gamma_pile * A * dz
             dW_seg[i] = dW
 
-            # Estimate mid-segment pile displacement
             dw_el_est = (P_node[i] * dz) / (E * A)
             w_pile_bot_est = w_pile[i] + dw_el_est
             w_pile_mid = 0.5 * (w_pile[i] + w_pile_bot_est)
             w_soil_mid = 0.5 * (w_soil_node[i] + w_soil_node[i + 1])
 
-            dw_rel = w_soil_mid - w_pile_mid  # >0: soil rises faster -> pulls pile UP (tension)
+            dw_rel = w_soil_mid - w_pile_mid
 
             if in_sleeve_seg[i]:
                 tm, st_txt = 0.0, "Plastic Sleeve (τ=0)"
@@ -217,14 +231,10 @@ def solve_swelling_pile_equilibrium(
                 elif tm < -1e-6:
                     st_txt = f"Anchor Hold ({st_txt})"
 
-            # Upward shear force from soil onto pile segment (kN)
             f_up = U * dz * tm
-            # Equilibrium downwards: P_bot = P_top + dW - f_up
-            # (If f_up > 0 upward pull, P becomes more tensile/negative going down)
             P_node[i + 1] = P_node[i] + dW - f_up
 
             P_avg = 0.5 * (P_node[i] + P_node[i + 1])
-            # If P_avg < 0 (tension), pile stretches upwards so w_pile decreases going down
             dw_el = (P_avg * dz) / (E * A)
             dw_el_seg[i] = dw_el
             w_pile[i + 1] = w_pile[i] + dw_el
@@ -235,8 +245,6 @@ def solve_swelling_pile_equilibrium(
 
         return w_pile, P_node, t_mob, F_shaft, dW_seg, dw_el_seg, st_seg
 
-    # Bisection for head upward displacement w0_up_m such that toe axial force P_node[-1] == 0
-    # Note: higher w0_up_m -> smaller dw_rel -> less upward pull (or more downward anchor) -> higher P_node[-1]
     low_w0, high_w0 = -0.10, max(float(w_soil_node.item(0)) * 1.25, 0.15)
     for _ in range(70):
         mid_w0 = 0.5 * (low_w0 + high_w0)
@@ -264,20 +272,19 @@ def solve_swelling_pile_equilibrium(
         "in_sleeve": in_sleeve_seg,
         "is_wetted": is_wetted_seg,
     }
-
-
 def plot_swelling_cross_section(
-    mesh_df, depths, D, z_wet, z_sleeve, P0_service, w0_up_mm, t_mob_seg, state_seg, in_sleeve_seg, is_wetted_seg
+    full_soil_df, pile_length_m, D, z_wet, z_sleeve, P0_service, w0_up_mm, t_mob_seg, state_seg, mesh_depths, is_wetted_seg
 ):
     fig, ax = plt.subplots(figsize=(5.6, 6.2))
-    max_depth = depths[-1]
+    soil_depths = [0.0] + full_soil_df["Bottom Depth (m)"].tolist()
+    max_plot_depth = max(soil_depths[-1], pile_length_m)
     fallback_colors = ("#e6b0aa", "#f5cba7", "#fcf3cf", "#f5b041", "#d7bde2", "#aeb6bf")
 
-    for i in range(len(mesh_df)):
-        z_top, z_bot = depths[i], depths[i + 1]
+    for i in range(len(full_soil_df)):
+        z_top, z_bot = soil_depths[i], soil_depths[i + 1]
         dz = z_bot - z_top
-        s_type = str(mesh_df.at[i, "Soil Type"]).strip()
-        is_sw = bool(mesh_df.at[i, "Swelling Layer?"])
+        s_type = str(full_soil_df.at[i, "Soil Type"]).strip()
+        is_sw = bool(full_soil_df.at[i, "Swelling Layer?"])
 
         color = SOIL_COLORS.get(s_type, fallback_colors[i % len(fallback_colors)])
         for key, val in SOIL_COLORS.items():
@@ -285,23 +292,60 @@ def plot_swelling_cross_section(
                 color = val
                 break
 
-        alpha_val = 0.95 if (is_sw and is_wetted_seg[i]) else 0.65
+        z_mid = 0.5 * (z_top + z_bot)
+        wet_flag = z_mid <= z_wet + 1e-4
+        alpha_val = 0.95 if (is_sw and wet_flag) else 0.65
         rect_soil = patches.Rectangle((-3.0, z_top), 6.0, dz, facecolor=color, edgecolor="white", linewidth=1.0, alpha=alpha_val)
         ax.add_patch(rect_soil)
 
-        if dz >= 0.45:
-            z_mid = 0.5 * (z_top + z_bot)
-            wet_tag = "WET" if is_wetted_seg[i] else "DRY"
+        if dz >= 0.4:
+            wet_tag = "WET" if wet_flag else "DRY"
             sw_tag = f"Swelling ({wet_tag})" if is_sw else "Non-Swelling Anchor"
-            ax.text(-2.85, z_mid, f"{s_type}\n[{sw_tag}]", va="center", ha="left", fontsize=7.8, fontweight="bold", color="#2c3e50")
-            ax.text(2.85, z_mid, f"τ = {t_mob_seg.item(i):+.1f} kPa\n[{state_seg[i]}]", va="center", ha="right", fontsize=7.5, color="#1a5276")
+            ax.text(
+                -2.85,
+                z_mid,
+                f"{s_type}\n[{sw_tag}]",
+                va="center",
+                ha="left",
+                fontsize=7.8,
+                fontweight="bold",
+                color="#2c3e50",
+                fontname="Times New Roman",
+            )
+            if z_top < pile_length_m - 1e-4:
+                seg_idx = 0
+                for k in range(len(mesh_depths) - 1):
+                    if mesh_depths[k] <= z_mid <= mesh_depths[k + 1] + 1e-4:
+                        seg_idx = k
+                        break
+                ax.text(
+                    2.85,
+                    z_mid,
+                    f"τ = {t_mob_seg.item(seg_idx):+.1f} kPa\n[{state_seg[seg_idx]}]",
+                    va="center",
+                    ha="right",
+                    fontsize=7.5,
+                    color="#1a5276",
+                    fontname="Times New Roman",
+                )
+            else:
+                ax.text(
+                    2.85,
+                    z_mid,
+                    "[Below Pile Toe]",
+                    va="center",
+                    ha="right",
+                    fontsize=8,
+                    color="#7f8c8d",
+                    fontname="Times New Roman",
+                )
 
     pile_w = 0.72
-    rect_pile = patches.Rectangle((-pile_w / 2, 0.0), pile_w, max_depth, facecolor="#7f8c8d", edgecolor="#2c3e50", linewidth=1.5, zorder=5)
+    rect_pile = patches.Rectangle((-pile_w / 2, 0.0), pile_w, pile_length_m, facecolor="#7f8c8d", edgecolor="#2c3e50", linewidth=1.5, zorder=5)
     ax.add_patch(rect_pile)
 
     if z_sleeve > 0:
-        sleeve_h = min(z_sleeve, max_depth)
+        sleeve_h = min(z_sleeve, pile_length_m)
         rect_sl_l = patches.Rectangle((-pile_w / 2 - 0.08, 0.0), 0.08, sleeve_h, facecolor="#2980b9", edgecolor="#154360", linewidth=1.0, zorder=7)
         rect_sl_r = patches.Rectangle((pile_w / 2, 0.0), 0.08, sleeve_h, facecolor="#2980b9", edgecolor="#154360", linewidth=1.0, zorder=7)
         ax.add_patch(rect_sl_l)
@@ -315,19 +359,21 @@ def plot_swelling_cross_section(
             fontsize=7.3,
             fontweight="bold",
             color="white",
+            fontname="Times New Roman",
             bbox=dict(boxstyle="round,pad=0.15", facecolor="#1f618d", edgecolor="none", alpha=0.88),
             zorder=8,
         )
 
-    if 0 < z_wet <= max_depth:
+    if 0 < z_wet <= max_plot_depth:
         ax.axhline(z_wet, color="#117864", linestyle="--", linewidth=2.2, zorder=9)
         ax.text(
             -2.9,
-            z_wet - max_depth * 0.015,
+            z_wet - max_plot_depth * 0.015,
             f"▼ Wetting Front z_wet = {z_wet:.1f} m",
             fontsize=8.2,
             fontweight="bold",
             color="#0e6251",
+            fontname="Times New Roman",
             bbox=dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="#117864", alpha=0.9),
             zorder=10,
         )
@@ -335,27 +381,39 @@ def plot_swelling_cross_section(
     ax.annotate(
         f"P0 = {P0_service:,.0f} kN | Heave w0 = {w0_up_mm:+.2f} mm",
         xy=(0, 0.0),
-        xytext=(0, -max_depth * 0.13),
+        xytext=(0, -max_plot_depth * 0.13),
         ha="center",
         va="bottom",
         fontsize=9.0,
         fontweight="bold",
         color="#c0392b",
+        fontname="Times New Roman",
         arrowprops=dict(facecolor="#c0392b", edgecolor="#c0392b", width=2.2, headwidth=7),
     )
 
     ax.set_xlim(-3.0, 3.0)
-    ax.set_ylim(max_depth + max_depth * 0.12, -max_depth * 0.18)
+    ax.set_ylim(max_plot_depth + max_plot_depth * 0.12, -max_plot_depth * 0.18)
     ax.set_xticks([])
     ax.set_ylabel("Depth (m)", fontname="Times New Roman")
-    ax.set_title(f"Swelling Clay Pile Cross-Section (D={D}m, L={max_depth:.1f}m)", fontsize=10.2, fontweight="bold", fontname="Times New Roman")
+    ax.set_title(f"Swelling Clay Pile Cross-Section (D={D}m, L={pile_length_m:.2f}m)", fontsize=10.2, fontweight="bold", fontname="Times New Roman")
 
     plt.tight_layout()
     return fig
 
 
+def sync_depths_and_thickness(df):
+    df = df.copy().reset_index(drop=True)
+    if len(df) == 0:
+        return df
+    th = pd.to_numeric(df["Layer Thickness (m)"], errors="coerce").fillna(1.0).clip(lower=0.05)
+    df["Layer Thickness (m)"] = th.round(3)
+    df["Bottom Depth (m)"] = th.cumsum().round(3)
+    return df
+
+
 def build_swell_preset_df(preset_name, f_peak, f_res):
     cols = (
+        "Layer Thickness (m)",
         "Bottom Depth (m)",
         "Soil Type",
         "Swelling Layer?",
@@ -370,21 +428,22 @@ def build_swell_preset_df(preset_name, f_peak, f_res):
     )
     if preset_name == "Swelling Clay Over Dense Sand Anchor":
         rows = (
-            (1.0, "Swelling Clay (High)", True, 18.0, 220.0, 6.0, 45.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 9.0),
-            (2.0, "Swelling Clay (High)", True, 15.0, 200.0, 5.5, 55.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 9.0),
-            (3.0, "Swelling Clay (Medium)", True, 11.0, 170.0, 5.0, 65.0, round(25.0 * f_peak, 1), 3.0, round(17.0 * f_res, 1), 9.0),
-            (4.0, "Swelling Clay (Medium)", True, 8.0, 145.0, 4.5, 75.0, round(25.0 * f_peak, 1), 3.0, round(17.0 * f_res, 1), 9.0),
-            (5.0, "Swelling Marl", True, 5.0, 120.0, 4.0, 85.0, round(27.0 * f_peak, 1), 3.0, round(19.0 * f_res, 1), 9.0),
-            (6.0, "Swelling Marl", True, 3.0, 105.0, 3.5, 95.0, round(27.0 * f_peak, 1), 3.0, round(19.0 * f_res, 1), 9.0),
-            (7.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 120.0, round(35.0 * f_peak, 1), 2.0, round(30.0 * f_res, 1), 6.0),
-            (8.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 135.0, round(35.0 * f_peak, 1), 2.0, round(30.0 * f_res, 1), 6.0),
-            (9.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 150.0, round(35.0 * f_peak, 1), 2.0, round(30.0 * f_res, 1), 6.0),
-            (10.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 165.0, round(35.0 * f_peak, 1), 2.0, round(30.0 * f_res, 1), 6.0),
+            (1.0, 1.0, "Swelling Clay (High)", True, 18.0, 220.0, 6.0, 45.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 9.0),
+            (1.0, 2.0, "Swelling Clay (High)", True, 15.0, 200.0, 5.5, 55.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 9.0),
+            (1.0, 3.0, "Swelling Clay (Medium)", True, 11.0, 170.0, 5.0, 65.0, round(25.0 * f_peak, 1), 3.0, round(17.0 * f_res, 1), 9.0),
+            (1.0, 4.0, "Swelling Clay (Medium)", True, 8.0, 145.0, 4.5, 75.0, round(25.0 * f_peak, 1), 3.0, round(17.0 * f_res, 1), 9.0),
+            (1.0, 5.0, "Swelling Marl", True, 5.0, 120.0, 4.0, 85.0, round(27.0 * f_peak, 1), 3.0, round(19.0 * f_res, 1), 9.0),
+            (1.0, 6.0, "Swelling Marl", True, 3.0, 105.0, 3.5, 95.0, round(27.0 * f_peak, 1), 3.0, round(19.0 * f_res, 1), 9.0),
+            (1.0, 7.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 120.0, round(35.0 * f_peak, 1), 2.0, round(30.0 * f_res, 1), 6.0),
+            (1.0, 8.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 135.0, round(35.0 * f_peak, 1), 2.0, round(30.0 * f_res, 1), 6.0),
+            (1.0, 9.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 150.0, round(35.0 * f_peak, 1), 2.0, round(30.0 * f_res, 1), 6.0),
+            (1.0, 10.0, "Dense Sand (Anchor)", False, 0.0, 0.0, 1.0, 165.0, round(35.0 * f_peak, 1), 2.0, round(30.0 * f_res, 1), 6.0),
         )
         return pd.DataFrame.from_records(rows, columns=cols)
 
     rows = tuple(
         (
+            1.0,
             float(i + 1),
             "Swelling Clay (High)" if i < 5 else "Swelling Clay (Medium)",
             True,
@@ -400,8 +459,6 @@ def build_swell_preset_df(preset_name, f_peak, f_res):
         for i in range(10)
     )
     return pd.DataFrame.from_records(rows, columns=cols)
-
-
 st.sidebar.header("1. Pile Geometry & Material")
 pile_mat = st.sidebar.selectbox("Pile Material", ("Concrete", "Steel Pipe (Closed)", "HDPE / Plastic", "Composite / Custom"))
 mat_props = {
@@ -422,7 +479,7 @@ z_sleeve = st.sidebar.number_input(
     "Upper Plastic Sleeve Length z_sleeve (m, τ = 0):",
     min_value=0.0,
     max_value=float(L_pile),
-    value=2.0,
+    value=min(2.0, float(L_pile)),
     step=0.5,
 )
 P0_service = st.sidebar.number_input(
@@ -437,27 +494,88 @@ soil_preset = st.sidebar.selectbox(
     "Soil Profile Preset",
     ("Swelling Clay Over Dense Sand Anchor", "Full-Depth Swelling Clay Profile"),
 )
-default_layers = build_swell_preset_df(soil_preset, f_peak, f_res)
-default_layers["Bottom Depth (m)"] = (default_layers["Bottom Depth (m)"] * (L_pile / 10.0)).round(2)
 
-st.subheader("1. Lab Swelling Test & Layer Parameters Table (Engineer Input)")
-st.caption("Define for each layer whether it swells, its maximum free swell Δh_max (accounting for moisture, LL, density & overburden), and swelling pressure σ_swell.")
+preset_key = f"{pile_mat}_{soil_preset}"
+if "sw_layers_df" not in st.session_state or st.session_state.get("sw_preset_key") != preset_key:
+    st.session_state["sw_layers_df"] = build_swell_preset_df(soil_preset, f_peak, f_res)
+    st.session_state["sw_preset_key"] = preset_key
+
+st.subheader("1. Lab Swelling Test & Layer Parameters Table (Editable)")
+
+btn_c1, btn_c2, btn_c3, _ = st.columns([1.1, 1.2, 1.1, 2.6])
+with btn_c1:
+    if st.button("+ Add Soil Layer", use_container_width=True):
+        cur_df = st.session_state["sw_layers_df"].copy()
+        if len(cur_df) > 0:
+            last_row = cur_df.iloc[-1].to_dict()
+            last_row["Layer Thickness (m)"] = 1.0
+            last_row["Bottom Depth (m)"] = round(float(last_row["Bottom Depth (m)"]) + 1.0, 3)
+        else:
+            last_row = {
+                "Layer Thickness (m)": 1.0,
+                "Bottom Depth (m)": 1.0,
+                "Soil Type": "Dense Sand (Anchor)",
+                "Swelling Layer?": False,
+                "Max Free Swell Δh_max (mm)": 0.0,
+                "Max Swell Pressure σ_swell (kPa)": 0.0,
+                "Peak Swell Disp w_sw_peak (mm)": 1.0,
+                "Initial Lateral Stress σ'h0 (kPa)": 120.0,
+                "Peak Friction δ_peak (°)": round(35.0 * f_peak, 1),
+                "Peak Disp w_peak (mm)": 2.0,
+                "Residual Friction δ_res (°)": round(30.0 * f_res, 1),
+                "Residual Disp w_res (mm)": 6.0,
+            }
+        st.session_state["sw_layers_df"] = pd.concat([cur_df, pd.DataFrame([last_row])], ignore_index=True)
+        st.rerun()
+
+with btn_c2:
+    if st.button("- Remove Last Layer", use_container_width=True):
+        cur_df = st.session_state["sw_layers_df"].copy()
+        if len(cur_df) > 1:
+            st.session_state["sw_layers_df"] = cur_df.iloc[:-1].reset_index(drop=True)
+            st.rerun()
+
+with btn_c3:
+    if st.button("Reset Preset Profile", use_container_width=True):
+        st.session_state["sw_layers_df"] = build_swell_preset_df(soil_preset, f_peak, f_res)
+        st.rerun()
+
+st.caption(f"Operator-set Pile Length L = {L_pile:.2f} m. Edit Layer Thickness (m) to update Bottom Depth (m) automatically.")
+
 edited_df = st.data_editor(
-    default_layers,
+    st.session_state["sw_layers_df"],
     num_rows="dynamic",
     use_container_width=True,
     hide_index=True,
+    key="sw_soil_editor",
     column_config={
+        "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
+        "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
         "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
         "Swelling Layer?": st.column_config.CheckboxColumn("Swelling Layer?", default=True),
     },
 )
 
-layers_df = (
-    edited_df.dropna(subset=["Bottom Depth (m)", "Initial Lateral Stress σ'h0 (kPa)"])
-    .sort_values(by="Bottom Depth (m)")
-    .reset_index(drop=True)
-)
+if len(edited_df) > 0:
+    cleaned_edit = edited_df.copy()
+    cleaned_edit["Layer Thickness (m)"] = pd.to_numeric(cleaned_edit["Layer Thickness (m)"], errors="coerce").fillna(1.0)
+    cleaned_edit["Soil Type"] = cleaned_edit["Soil Type"].fillna("Swelling Clay (High)")
+    cleaned_edit["Swelling Layer?"] = cleaned_edit["Swelling Layer?"].fillna(True).astype(bool)
+    cleaned_edit["Max Free Swell Δh_max (mm)"] = pd.to_numeric(cleaned_edit["Max Free Swell Δh_max (mm)"], errors="coerce").fillna(0.0)
+    cleaned_edit["Max Swell Pressure σ_swell (kPa)"] = pd.to_numeric(cleaned_edit["Max Swell Pressure σ_swell (kPa)"], errors="coerce").fillna(0.0)
+    cleaned_edit["Peak Swell Disp w_sw_peak (mm)"] = pd.to_numeric(cleaned_edit["Peak Swell Disp w_sw_peak (mm)"], errors="coerce").fillna(3.0)
+    cleaned_edit["Initial Lateral Stress σ'h0 (kPa)"] = pd.to_numeric(cleaned_edit["Initial Lateral Stress σ'h0 (kPa)"], errors="coerce").fillna(80.0)
+    cleaned_edit["Peak Friction δ_peak (°)"] = pd.to_numeric(cleaned_edit["Peak Friction δ_peak (°)"], errors="coerce").fillna(25.0)
+    cleaned_edit["Peak Disp w_peak (mm)"] = pd.to_numeric(cleaned_edit["Peak Disp w_peak (mm)"], errors="coerce").fillna(3.0)
+    cleaned_edit["Residual Friction δ_res (°)"] = pd.to_numeric(cleaned_edit["Residual Friction δ_res (°)"], errors="coerce").fillna(18.0)
+    cleaned_edit["Residual Disp w_res (mm)"] = pd.to_numeric(cleaned_edit["Residual Disp w_res (mm)"], errors="coerce").fillna(9.0)
+    synced_df = sync_depths_and_thickness(cleaned_edit)
+    if not synced_df.equals(st.session_state["sw_layers_df"]):
+        st.session_state["sw_layers_df"] = synced_df
+        st.rerun()
+
+full_soil_df = st.session_state["sw_layers_df"].copy().reset_index(drop=True)
+layers_df = slice_layers_to_pile_length(full_soil_df, L_pile)
 if len(layers_df) > 0:
     st.markdown("---")
     st.subheader("2. Top-Down Wetting Front & Moisture/Time Progression")
@@ -467,8 +585,8 @@ if len(layers_df) > 0:
         z_wet = st.slider(
             "Top-Down Wetting Front Depth z_wet (m):",
             min_value=0.0,
-            max_value=float(layers_df["Bottom Depth (m)"].max()),
-            value=round(float(layers_df["Bottom Depth (m)"].max()) * 0.5, 2),
+            max_value=float(L_pile),
+            value=round(float(L_pile) * 0.5, 2),
             step=0.25,
         )
     with c_sl2:
@@ -512,7 +630,7 @@ if len(layers_df) > 0:
     c_vis, c_lab = st.columns([1.0, 1.45])
     with c_vis:
         fig_soil = plot_swelling_cross_section(
-            mesh_df, depths, D, z_wet, z_sleeve, P0_service, w0_pile_mm, t_mob_seg, state_seg, in_sleeve_seg, is_wetted_seg
+            full_soil_df, L_pile, D, z_wet, z_sleeve, P0_service, w0_pile_mm, t_mob_seg, state_seg, depths, is_wetted_seg
         )
         st.pyplot(fig_soil)
 
@@ -548,7 +666,7 @@ if len(layers_df) > 0:
                     ax_lab.scatter([d_cur * 1000.0], [s_cur], color="red", edgecolor="black", s=55, zorder=6)
 
         if not plotted_any:
-            ax_lab.text(0.5, 0.5, "No Active Swelling Layers Selected", ha="center", va="center", transform=ax_lab.transAxes)
+            ax_lab.text(0.5, 0.5, "No Active Swelling Layers Selected", ha="center", va="center", transform=ax_lab.transAxes, fontname="Times New Roman")
 
         ax_lab.scatter([], [], color="red", edgecolor="black", s=55, label=f"Current Moisture Stage ({moisture_pct}%)")
         ax_lab.set_xlabel("Mobilized Layer Swell Heave Δh (mm)", fontname="Times New Roman", fontweight="bold")
@@ -565,8 +683,7 @@ if len(layers_df) > 0:
     fig_wet10_for_excel = None
 
     if run_wet_sim or "sim_sw10_df" in st.session_state:
-        max_L = float(layers_df["Bottom Depth (m)"].max())
-        wet_depths = np.linspace(0.0, max_L, 11)
+        wet_depths = np.linspace(0.0, float(L_pile), 11)
         sim_rows = []
         for idx_w, zw_val in enumerate(wet_depths):
             m_tmp = build_swell_mesh(layers_df, zw_val, z_sleeve)
@@ -590,39 +707,38 @@ if len(layers_df) > 0:
 
         st.session_state["sim_sw10_df"] = pd.DataFrame(sim_rows)
         sim_sw10_df = st.session_state["sim_sw10_df"]
+        st.dataframe(sim_sw10_df, use_container_width=True, hide_index=True)
 
-        c_t10, c_p10 = st.columns([1.25, 1.15])
-        with c_t10:
-            st.dataframe(sim_sw10_df, use_container_width=True, hide_index=True)
-
-        with c_p10:
-            fig_w10, ax_w10 = plt.subplots(figsize=(6.2, 4.5))
-            ax_w10.plot(
-                sim_sw10_df["Wetting Depth z_wet (m)"],
-                sim_sw10_df["Pile Head Heave w0 (mm)"],
-                "o-",
-                color="#1f497d",
-                linewidth=2.2,
-                label="Pile Head Heave w0 (mm)",
-            )
-            ax_w10_t = ax_w10.twinx()
-            ax_w10_t.plot(
-                sim_sw10_df["Wetting Depth z_wet (m)"],
-                sim_sw10_df["Max Tension T_max (kN)"],
-                "s--",
-                color="#c0392b",
-                linewidth=2.2,
-                label="Max Induced Tension T_max (kN)",
-            )
-            ax_w10.set_xlabel("Top-Down Wetting Depth z_wet (m)", fontname="Times New Roman", fontweight="bold")
-            ax_w10.set_ylabel("Pile Head Heave w0 (mm)", color="#1f497d", fontname="Times New Roman", fontweight="bold")
-            ax_w10_t.set_ylabel("Max Tension T_max (kN)", color="#c0392b", fontname="Times New Roman", fontweight="bold")
-            ax_w10.set_title("Pile Heave & Max Tension vs. Top-Down Wetting Depth", fontname="Times New Roman", fontweight="bold")
-            ax_w10.grid(True, linestyle="--", alpha=0.5)
-            plt.tight_layout()
-            st.pyplot(fig_w10)
-            fig_wet10_for_excel = fig_w10
-
+        fig_w10, ax_w10 = plt.subplots(figsize=(10.5, 5.2))
+        l_w1 = ax_w10.plot(
+            sim_sw10_df["Wetting Depth z_wet (m)"],
+            sim_sw10_df["Pile Head Heave w0 (mm)"],
+            "o-",
+            color="#1f497d",
+            linewidth=2.4,
+            markersize=7,
+            label="Pile Head Heave w0 (mm)",
+        )
+        ax_w10_t = ax_w10.twinx()
+        l_w2 = ax_w10_t.plot(
+            sim_sw10_df["Wetting Depth z_wet (m)"],
+            sim_sw10_df["Max Tension T_max (kN)"],
+            "s--",
+            color="#c0392b",
+            linewidth=2.4,
+            markersize=7,
+            label="Max Induced Tension T_max (kN)",
+        )
+        ax_w10.set_xlabel("Top-Down Wetting Depth z_wet (m)", fontname="Times New Roman", fontweight="bold", fontsize=11)
+        ax_w10.set_ylabel("Pile Head Heave w0 (mm)", color="#1f497d", fontname="Times New Roman", fontweight="bold", fontsize=11)
+        ax_w10_t.set_ylabel("Max Induced Tension T_max (kN)", color="#c0392b", fontname="Times New Roman", fontweight="bold", fontsize=11)
+        ax_w10.set_title("Pile Heave & Max Induced Tension vs. Top-Down Wetting Depth", fontname="Times New Roman", fontweight="bold", fontsize=12)
+        ax_w10.grid(True, linestyle="--", alpha=0.5)
+        lines_w = l_w1 + l_w2
+        ax_w10.legend(lines_w, [l.get_label() for l in lines_w], loc="upper left", fontsize=9.5, frameon=True)
+        plt.tight_layout()
+        st.pyplot(fig_w10)
+        fig_wet10_for_excel = fig_w10
     st.subheader("3. Combined Depth Profile: Axial Force P(z) & Soil vs. Pile Heave")
     fig_comb, ax_force = plt.subplots(figsize=(10.5, 5.2))
 
@@ -631,7 +747,7 @@ if len(layers_df) > 0:
         s_type = str(mesh_df.at[i, "Soil Type"]).strip()
         bg_col = SOIL_COLORS.get(s_type, "#f2f4f4")
         ax_force.axhspan(z_top, z_bot, facecolor=bg_col, alpha=0.35)
-        if z_bot - z_top >= 0.45:
+        if z_bot - z_top >= 0.4:
             ax_force.text(
                 min(float(np.min(P_node)) * 0.9, -10.0) if np.min(P_node) < -15 else 5.0,
                 0.5 * (z_top + z_bot),
@@ -641,6 +757,7 @@ if len(layers_df) > 0:
                 fontsize=8.0,
                 color="#2c3e50",
                 alpha=0.85,
+                fontname="Times New Roman",
             )
 
     ax_force.axvline(0.0, color="black", linestyle=":", linewidth=1.0)
@@ -678,7 +795,7 @@ if len(layers_df) > 0:
         depths,
         "o-",
         markersize=6,
-                linewidth=2.4,
+        linewidth=2.4,
         color="#1f497d",
         label="Pile Upward Displacement w_pile(z) [mm]",
     )
@@ -709,7 +826,7 @@ if len(layers_df) > 0:
             ("Pile Material", pile_mat),
             ("Elastic Modulus E (kPa)", f"{E:,.0f}"),
             ("Pile Diameter D (m)", f"{D:.3f}"),
-            ("Pile Length L (m)", f"{L_pile:.2f}"),
+            ("Operator-Set Pile Length L (m)", f"{L_pile:.2f}"),
             ("Upper Plastic Sleeve z_sleeve (m)", f"{z_sleeve:.2f}"),
             ("Sustained Head Load P0 (kN)", f"{P0_service:,.1f}"),
             ("Wetting Front Depth z_wet (m)", f"{z_wet:.2f}"),
@@ -749,11 +866,11 @@ if len(layers_df) > 0:
         ws_res.set_landscape()
         ws_res.fit_to_pages(1, 0)
 
-        layers_df.to_excel(writer, sheet_name="Lab Swell & Soil Input", startrow=2, index=False)
+        full_soil_df.to_excel(writer, sheet_name="Lab Swell & Soil Input", startrow=2, index=False)
         ws_in = writer.sheets["Lab Swell & Soil Input"]
         ws_in.write(0, 0, "Prof. Uri Komornik", prof_fmt)
         ws_in.write(1, 0, "Laboratory Swell Curves & Soil Input Parameters", title_fmt)
-        ws_in.set_column("A:K", 20)
+        ws_in.set_column("A:L", 20)
 
         if "sim_sw10_df" in st.session_state:
             st.session_state["sim_sw10_df"].to_excel(writer, sheet_name="10-Stage Wetting Sim", startrow=2, index=False)
@@ -793,8 +910,6 @@ if len(layers_df) > 0:
     st.download_button(
         label="Download Full Swelling Clay Pile Excel Report (.xlsx)",
         data=excel_buffer.getvalue(),
-        file_name=f"Swelling_Clay_Pile_D{D}_zwet{z_wet}m.xlsx",
+        file_name=f"Swelling_Clay_Pile_D{D}_L{L_pile:.1f}m_zwet{z_wet}m.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
-
-
