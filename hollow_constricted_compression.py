@@ -4,6 +4,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
+from interface_lab_library import MATERIAL_PROPS, build_layered_profile_df, get_interface_params
 
 st.set_page_config(page_title="Pile Geomechanical Model - Hollow Constricted", layout="wide")
 
@@ -576,56 +577,9 @@ def sync_depths_and_thickness(df):
     return df
 
 
-def build_preset_df(preset_name, f_peak, f_res):
-    cols = (
-        "Layer Thickness (m)",
-        "Bottom Depth (m)",
-        "Soil Type",
-        "Initial Pressuremeter σ'h (kPa)",
-        "Peak Friction δ_peak (°)",
-        "Peak Disp w_peak (mm)",
-        "Residual Friction δ_res (°)",
-        "Residual Disp w_res (mm)",
-    )
-    if preset_name == "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)":
-        rows = (
-            (1.0, 1.0, "Fill", 40.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
-            (1.0, 2.0, "Fill", 45.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
-            (1.0, 3.0, "Silt", 55.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
-            (1.0, 4.0, "Silt", 65.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
-            (1.0, 5.0, "Marl", 85.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
-            (1.0, 6.0, "Marl", 95.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
-            (1.0, 7.0, "Clay", 105.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 10.0),
-            (1.0, 8.0, "Dense Sand", 130.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
-            (1.0, 9.0, "Dense Sand", 145.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
-            (1.0, 10.0, "Dense Sand", 160.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
-        )
-        return pd.DataFrame.from_records(rows, columns=cols)
-
-    params = {
-        "Dense Sand": (80.0, 10.0, 35.8, 2.0, 30.1, 6.0),
-        "Loose Sand": (50.0, 5.0, 28.0, 3.5, 26.5, 8.0),
-        "Marl": (75.0, 8.0, 29.0, 3.0, 22.0, 9.0),
-        "Silt": (55.0, 6.0, 27.0, 3.5, 23.0, 8.5),
-        "Clay": (60.0, 5.0, 24.0, 3.0, 16.0, 10.0),
-    }
-    s0, ds, dp, wp, dr, wr = params.get(preset_name)
-    rows = tuple(
-        (1.0, float(i + 1), preset_name, s0 + i * ds, round(dp * f_peak, 1), wp, round(dr * f_res, 1), wr)
-        for i in range(10)
-    )
-    return pd.DataFrame.from_records(rows, columns=cols)
-
-
 st.sidebar.header("1. Hollow Shaft & Toe Constriction")
-pile_mat = st.sidebar.selectbox("Pile Material", ("Steel Pipe", "Spun Concrete", "HDPE Pipe", "Composite / Custom"))
-mat_props = {
-    "Steel Pipe": (210000000, 0.67, 0.76),
-    "Spun Concrete": (35000000, 1.0, 1.0),
-    "HDPE Pipe": (1500000, 0.45, 0.55),
-    "Composite / Custom": (50000000, 1.0, 1.0),
-}
-default_E, f_peak, f_res = mat_props.get(pile_mat)
+pile_mat = st.sidebar.selectbox("Pile Material", tuple(MATERIAL_PROPS.keys()), index=1)
+default_E = MATERIAL_PROPS[pile_mat]["E"]
 E = st.sidebar.number_input("Elastic Modulus E (kPa)", value=default_E, step=1000000)
 
 D_out = st.sidebar.number_input("Outer Diameter D_out (m)", min_value=0.2, max_value=3.0, value=0.6, step=0.05)
@@ -676,7 +630,7 @@ soil_preset = st.sidebar.selectbox(
 
 preset_key = f"{pile_mat}_{soil_preset}"
 if "hcc_layers_df" not in st.session_state or st.session_state.get("hcc_preset_key") != preset_key:
-    st.session_state["hcc_layers_df"] = build_preset_df(soil_preset, f_peak, f_res)
+    st.session_state["hcc_layers_df"] = build_layered_profile_df(soil_preset, pile_mat)
     st.session_state["hcc_preset_key"] = preset_key
 
 st.sidebar.markdown("---")
@@ -712,16 +666,18 @@ with btn_c1:
             last_row["Layer Thickness (m)"] = 1.0
             last_row["Bottom Depth (m)"] = round(float(last_row["Bottom Depth (m)"]) + 1.0, 3)
         else:
+            dp_def, wp_def, dr_def, wr_def = get_interface_params(pile_mat, "Dense Sand")
             last_row = {
                 "Layer Thickness (m)": 1.0,
                 "Bottom Depth (m)": 1.0,
                 "Soil Type": "Dense Sand",
                 "Initial Pressuremeter σ'h (kPa)": 100.0,
-                "Peak Friction δ_peak (°)": round(35.8 * f_peak, 1),
-                "Peak Disp w_peak (mm)": 2.0,
-                "Residual Friction δ_res (°)": round(30.1 * f_res, 1),
-                "Residual Disp w_res (mm)": 6.0,
+                "Peak Friction δ_peak (°)": dp_def,
+                "Peak Disp w_peak (mm)": wp_def,
+                "Residual Friction δ_res (°)": dr_def,
+                "Residual Disp w_res (mm)": wr_def,
             }
+
         st.session_state["hcc_layers_df"] = pd.concat([cur_df, pd.DataFrame([last_row])], ignore_index=True)
         st.rerun()
 
@@ -734,7 +690,7 @@ with btn_c2:
 
 with btn_c3:
     if st.button("Reset Preset Profile", use_container_width=True):
-        st.session_state["hcc_layers_df"] = build_preset_df(soil_preset, f_peak, f_res)
+        st.session_state["hcc_layers_df"] = build_layered_profile_df(soil_preset, pile_mat)
         st.rerun()
 
 st.caption(f"Operator-set Pile Length L = {L_pile:.2f} m. Edit Layer Thickness (m) to update Bottom Depth (m) automatically.")
