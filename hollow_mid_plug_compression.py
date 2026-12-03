@@ -168,7 +168,7 @@ def run_mid_plug_partial(mesh_df, E, D_out, t_wall, D_open_plug, z_plug, clay_in
             "No Mid-Plug Movement",
         )
 
-        low_w, high_w = 0.0, 0.05
+    low_w, high_w = 0.0, 0.05
     for _ in range(65):
         mid_w = 0.5 * (low_w + high_w)
         w_curr = mid_w
@@ -202,6 +202,7 @@ def run_mid_plug_partial(mesh_df, E, D_out, t_wall, D_open_plug, z_plug, clay_in
             low_w = mid_w
         else:
             high_w = mid_w
+
 
     w_total_node = np.zeros(n_s + 1)
     P_node = np.zeros(n_s + 1)
