@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="Pile Geomechanical Model - Hollow Tension / Uplift Pile", layout="wide")
+st.set_page_config(page_title="Pile Geomechanical Model - Hollow Tension", layout="wide")
 
 plt.rcParams["font.family"] = "serif"
 plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
@@ -13,24 +13,31 @@ plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
 st.markdown(
     """
     <style>
-    h1, h2, h3, .stSubheader, .prof-header {
+    html, body, [class*="css"], .stApp, h1, h2, h3, h4, p, label, button, input, select, textarea, .stSubheader, .prof-header, .sub-title {
         font-family: 'Times New Roman', Times, serif !important;
     }
     .prof-header {
         color: #2e86c1;
-        font-size: 32px;
+        font-size: 26px;
         font-weight: bold;
         text-align: center;
-        margin-bottom: 6px;
-        letter-spacing: 0.5px;
+        line-height: 1.15;
+        margin-bottom: 2px;
+    }
+    .sub-title {
+        color: #1f497d;
+        font-size: 20px;
+        font-weight: bold;
+        text-align: center;
+        line-height: 1.2;
+        margin-bottom: 8px;
     }
     </style>
     <div class="prof-header">Prof. Uri Komornik</div>
+    <div class="sub-title">Pile Geomechanical Model — Hollow Tension / Uplift Pile &amp; Soil Plug</div>
     """,
     unsafe_allow_html=True,
 )
-
-st.title("Pile Geomechanical Model (Hollow Pile - Tension / Uplift) - Soil Plug & Load Test")
 st.markdown("---")
 
 SOIL_COLORS = {
@@ -66,14 +73,38 @@ def get_hollow_geometry(D_out, t_wall):
     return D_in, A_gross, A_inner, A_wall, U_out, U_in
 
 
-def run_hollow_tension_partial(
-    layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, target_T0
-):
+def slice_layers_to_pile_length(raw_layers_df, L_pile):
+    rows = []
+    z_prev = 0.0
+    for i in range(len(raw_layers_df)):
+        row = raw_layers_df.iloc[i].to_dict()
+        z_bot = float(row["Bottom Depth (m)"])
+        if z_prev >= L_pile - 1e-6:
+            break
+        if z_bot > L_pile + 1e-6:
+            row["Bottom Depth (m)"] = round(L_pile, 3)
+            row["Layer Thickness (m)"] = round(L_pile - z_prev, 3)
+            rows.append(row)
+            z_prev = L_pile
+            break
+        row["Layer Thickness (m)"] = round(z_bot - z_prev, 3)
+        rows.append(row)
+        z_prev = z_bot
+
+    if len(rows) > 0 and z_prev < L_pile - 1e-6:
+        ext_row = rows[-1].copy()
+        ext_row["Layer Thickness (m)"] = round(L_pile - z_prev, 3)
+        ext_row["Bottom Depth (m)"] = round(L_pile, 3)
+        rows.append(ext_row)
+
+    return pd.DataFrame(rows).reset_index(drop=True)
+
+
+def run_hollow_tension_partial(layers_df, E, D_out, t_wall, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, target_T0):
     D_in, A_gross, A_inner, A_wall, U_out, U_in = get_hollow_geometry(D_out, t_wall)
     depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
     L_total = depths[-1]
-    has_plug = (end_mode == "Open-Ended (Soil Plug)") and (H_plug > 0.0) and include_plug_weight
-    z_plug_top = max(L_total - H_plug, 0.0) if has_plug else L_total
+    z_plug_top = max(L_total - H_plug, 0.0) if plug_mode == "Open-Ended (Soil Plug)" else L_total
     n_s = len(layers_df)
 
     if target_T0 <= 1e-6:
@@ -92,7 +123,8 @@ def run_hollow_tension_partial(
             np.zeros(n_s),
             np.zeros(n_s),
             ["No Displacement"] * n_s,
-            "No Base Movement",
+            0.0,
+            "No Base Uplift",
         )
 
     low_w, high_w = 0.0, 0.25
@@ -103,25 +135,22 @@ def run_hollow_tension_partial(
         for idx in range(n_s):
             z_top, z_bot = depths[idx], depths[idx + 1]
             dz_s = max(z_bot - z_top, 0.01)
-            plug_len_seg = max(0.0, z_bot - max(z_top, z_plug_top)) if has_plug else 0.0
+            plug_len_seg = max(0.0, z_bot - max(z_top, z_plug_top))
 
             sig_h = layers_df.at[idx, "Initial Pressuremeter σ'h (kPa)"]
-            t_p = sig_h * np.tan(np.radians(layers_df.at[idx, "Peak Friction δ_peak (°)"])) * f_tension_opt
-            t_r = sig_h * np.tan(np.radians(layers_df.at[idx, "Residual Friction δ_res (°)"])) * f_tension_opt
+            t_p = sig_h * np.tan(np.radians(layers_df.at[idx, "Peak Friction δ_peak (°)"])) * f_t
+            t_r = sig_h * np.tan(np.radians(layers_df.at[idx, "Residual Friction δ_res (°)"])) * f_t
             w_p = layers_df.at[idx, "Peak Disp w_peak (mm)"] / 1000.0
             w_r = layers_df.at[idx, "Residual Disp w_res (mm)"] / 1000.0
 
             dW_wall = gamma_pile * A_wall * dz_s
-            dW_plug_raw = gamma_plug * A_inner * plug_len_seg if has_plug else 0.0
-            f_in_cap = U_in * plug_len_seg * t_p if has_plug else 0.0
-            dW_plug_eff = min(dW_plug_raw, f_in_cap)
-
             w_bot_est = max(w_curr - (T_curr * dz_s) / (E * A_wall), 0.0)
             w_mid = 0.5 * (w_curr + w_bot_est)
             tm, _ = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
-            ff_out = U_out * dz_s * tm
 
-            T_next = max(T_curr - ff_out - dW_wall - dW_plug_eff, 0.0)
+            f_out = U_out * dz_s * tm
+            f_in = U_in * plug_len_seg * tm
+            T_next = max(T_curr - (f_out + f_in) - dW_wall, 0.0)
             T_avg = 0.5 * (T_curr + T_next)
             w_curr = max(w_curr - (T_avg * dz_s) / (E * A_wall), 0.0)
             T_curr = T_next
@@ -137,33 +166,28 @@ def run_hollow_tension_partial(
     t_res_seg = np.zeros(n_s)
     t_mob_seg = np.zeros(n_s)
     F_out_seg = np.zeros(n_s)
+    F_in_seg = np.zeros(n_s)
     W_wall_seg = np.zeros(n_s)
-    W_plug_seg = np.zeros(n_s)
     dw_elastic_seg = np.zeros(n_s)
     state_seg = [""] * n_s
 
-    w_total_node.put(0, 0.5 * (low_w + high_w))
-    T_node.put(0, target_T0)
-
+    w_total_node[0] = 0.5 * (low_w + high_w)
+    T_node[0] = target_T0
     for idx in range(n_s):
         z_top, z_bot = depths[idx], depths[idx + 1]
         dz_s = max(z_bot - z_top, 0.01)
-        plug_len_seg = max(0.0, z_bot - max(z_top, z_plug_top)) if has_plug else 0.0
+        plug_len_seg = max(0.0, z_bot - max(z_top, z_plug_top))
 
         sig_h = layers_df.at[idx, "Initial Pressuremeter σ'h (kPa)"]
-        t_p = sig_h * np.tan(np.radians(layers_df.at[idx, "Peak Friction δ_peak (°)"])) * f_tension_opt
-        t_r = sig_h * np.tan(np.radians(layers_df.at[idx, "Residual Friction δ_res (°)"])) * f_tension_opt
+        t_p = sig_h * np.tan(np.radians(layers_df.at[idx, "Peak Friction δ_peak (°)"])) * f_t
+        t_r = sig_h * np.tan(np.radians(layers_df.at[idx, "Residual Friction δ_res (°)"])) * f_t
         w_p = layers_df.at[idx, "Peak Disp w_peak (mm)"] / 1000.0
         w_r = layers_df.at[idx, "Residual Disp w_res (mm)"] / 1000.0
-
         dW_wall = gamma_pile * A_wall * dz_s
-        dW_plug_raw = gamma_plug * A_inner * plug_len_seg if has_plug else 0.0
-        f_in_cap = U_in * plug_len_seg * t_p if has_plug else 0.0
-        dW_plug_eff = min(dW_plug_raw, f_in_cap)
 
         if T_node[idx] <= 1e-6:
             tm, st_txt = 0.0, "No Displacement"
-            f_out = 0.0
+            f_out, f_in = 0.0, 0.0
             T_node[idx + 1] = 0.0
             dw_el = 0.0
             w_total_node[idx + 1] = 0.0
@@ -171,15 +195,25 @@ def run_hollow_tension_partial(
             w_bot_est = max(w_total_node[idx] - (T_node[idx] * dz_s) / (E * A_wall), 0.0)
             w_mid = 0.5 * (w_total_node[idx] + w_bot_est)
             tm, st_txt = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
+
             f_out_max = U_out * dz_s * tm
-            rem_after_w = max(T_node[idx] - dW_wall - dW_plug_eff, 0.0)
-            f_out = min(rem_after_w, f_out_max)
-            if f_out < f_out_max and rem_after_w > 0:
-                tm = f_out / (U_out * dz_s)
+            f_in_max = U_in * plug_len_seg * tm
+            f_tot_max = f_out_max + f_in_max
+            rem_after_w = max(T_node[idx] - dW_wall, 0.0)
+
+            if rem_after_w < f_tot_max and f_tot_max > 0:
+                ratio = rem_after_w / f_tot_max
+                f_out = f_out_max * ratio
+                f_in = f_in_max * ratio
+                tm = tm * ratio
             elif rem_after_w == 0:
-                tm = 0.0
+                f_out, f_in, tm = 0.0, 0.0, 0.0
                 st_txt = "Self-Weight Only"
-            T_node[idx + 1] = max(T_node[idx] - f_out - dW_wall - dW_plug_eff, 0.0)
+            else:
+                f_out = f_out_max
+                f_in = f_in_max
+
+            T_node[idx + 1] = max(T_node[idx] - (f_out + f_in) - dW_wall, 0.0)
             T_avg = 0.5 * (T_node[idx] + T_node[idx + 1])
             dw_el = (T_avg * dz_s) / (E * A_wall)
             w_total_node[idx + 1] = max(w_total_node[idx] - dw_el, 0.0)
@@ -188,20 +222,14 @@ def run_hollow_tension_partial(
         t_res_seg[idx] = t_r
         t_mob_seg[idx] = tm
         F_out_seg[idx] = f_out
+        F_in_seg[idx] = f_in
         W_wall_seg[idx] = dW_wall
-        W_plug_seg[idx] = dW_plug_eff
         dw_elastic_seg[idx] = dw_el
         state_seg[idx] = st_txt
 
     w_elastic_node = np.append(np.cumsum(dw_elastic_seg[::-1])[::-1], 0.0)
     w_fric_node = np.maximum(w_total_node - w_elastic_node, 0.0)
-    cum_fric_seg = np.cumsum(F_out_seg)
-
-    plug_msg = (
-        f"Plug Weight Included (W_plug_eff = {np.sum(W_plug_seg):.1f} kN)"
-        if has_plug
-        else "Plug Weight Excluded (Empty / Drained Hollow)"
-    )
+    cum_fric_seg = np.cumsum(F_out_seg + F_in_seg)
 
     return (
         depths,
@@ -213,34 +241,30 @@ def run_hollow_tension_partial(
         t_res_seg,
         t_mob_seg,
         F_out_seg,
+        F_in_seg,
         cum_fric_seg,
         dw_elastic_seg,
         W_wall_seg,
-        W_plug_seg,
         state_seg,
-        plug_msg,
+        0.0,
+        "No Base Uplift",
     )
 
 
-def find_max_hollow_uplift_zero_base(
-    layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt
-):
+def find_max_hollow_uplift_zero_base(layers_df, E, D_out, t_wall, gamma_pile, gamma_soil, plug_mode, H_plug, f_t):
     D_in, A_gross, A_inner, A_wall, U_out, U_in = get_hollow_geometry(D_out, t_wall)
     depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
     L_total = depths[-1]
-    has_plug = (end_mode == "Open-Ended (Soil Plug)") and (H_plug > 0.0) and include_plug_weight
-    z_plug_top = max(L_total - H_plug, 0.0) if has_plug else L_total
+    z_plug_top = max(L_total - H_plug, 0.0) if plug_mode == "Open-Ended (Soil Plug)" else L_total
 
     max_possible_T = 0.0
     for idx in range(len(layers_df)):
         z_top, z_bot = depths[idx], depths[idx + 1]
         dz_s = max(z_bot - z_top, 0.01)
-        plug_len_seg = max(0.0, z_bot - max(z_top, z_plug_top)) if has_plug else 0.0
+        plug_len_seg = max(0.0, z_bot - max(z_top, z_plug_top))
         sig_h = layers_df.at[idx, "Initial Pressuremeter σ'h (kPa)"]
-        t_p = sig_h * np.tan(np.radians(layers_df.at[idx, "Peak Friction δ_peak (°)"])) * f_tension_opt
-        dW_wall = gamma_pile * A_wall * dz_s
-        dW_plug_eff = min(gamma_plug * A_inner * plug_len_seg, U_in * plug_len_seg * t_p) if has_plug else 0.0
-        max_possible_T += U_out * dz_s * t_p + dW_wall + dW_plug_eff
+        t_p = sig_h * np.tan(np.radians(layers_df.at[idx, "Peak Friction δ_peak (°)"])) * f_t
+        max_possible_T += (U_out * dz_s + U_in * plug_len_seg) * t_p + gamma_pile * A_wall * dz_s
 
     if max_possible_T <= 0:
         return 0.0
@@ -248,11 +272,8 @@ def find_max_hollow_uplift_zero_base(
     low_T, high_T = 0.0, max_possible_T * 1.2
     for _ in range(60):
         mid_T = 0.5 * (low_T + high_T)
-        res = run_hollow_tension_partial(
-            layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, mid_T
-        )
-        T_node_res = res[4]
-        if float(T_node_res[-1]) <= 1e-3:
+        res = run_hollow_tension_partial(layers_df, E, D_out, t_wall, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, mid_T)
+        if float(res[4][-1]) <= 1e-3:
             low_T = mid_T
         else:
             high_T = mid_T
@@ -260,70 +281,129 @@ def find_max_hollow_uplift_zero_base(
     return low_T
 
 
-def run_hollow_tension_from_base(
-    layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, w_base_up_m
-):
+def run_hollow_tension_from_base(layers_df, E, D_out, t_wall, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, w_base_up_m):
     D_in, A_gross, A_inner, A_wall, U_out, U_in = get_hollow_geometry(D_out, t_wall)
     num_layers = len(layers_df)
     depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
     L_total = depths[-1]
-    has_plug = (end_mode == "Open-Ended (Soil Plug)") and (H_plug > 0.0) and include_plug_weight
-    z_plug_top = max(L_total - H_plug, 0.0) if has_plug else L_total
+    z_plug_top = max(L_total - H_plug, 0.0) if plug_mode == "Open-Ended (Soil Plug)" else L_total
 
     w_total_node = np.zeros(num_layers + 1)
     w_elastic_node = np.zeros(num_layers + 1)
     T_node = np.zeros(num_layers + 1)
 
-def find_max_hollow_uplift_zero_base(
-    layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt
-):
-    D_in, A_gross, A_inner, A_wall, U_out, U_in = get_hollow_geometry(D_out, t_wall)
-    depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
-    L_total = depths[-1]
-    has_plug = (end_mode == "Open-Ended (Soil Plug)") and (H_plug > 0.0) and include_plug_weight
-    z_plug_top = max(L_total - H_plug, 0.0) if has_plug else L_total
+    t_peak_seg = np.zeros(num_layers)
+    t_res_seg = np.zeros(num_layers)
+    t_mob_seg = np.zeros(num_layers)
+    F_out_seg = np.zeros(num_layers)
+    F_in_seg = np.zeros(num_layers)
+    W_wall_seg = np.zeros(num_layers)
+    dw_elastic_seg = np.zeros(num_layers)
+    state_seg = [""] * num_layers
 
-    max_possible_T = 0.0
-    for idx in range(len(layers_df)):
-        z_top, z_bot = depths[idx], depths[idx + 1]
-        dz_s = max(z_bot - z_top, 0.01)
-        plug_len_seg = max(0.0, z_bot - max(z_top, z_plug_top)) if has_plug else 0.0
-        sig_h = layers_df.at[idx, "Initial Pressuremeter σ'h (kPa)"]
-        t_p = sig_h * np.tan(np.radians(layers_df.at[idx, "Peak Friction δ_peak (°)"])) * f_tension_opt
-        dW_wall = gamma_pile * A_wall * dz_s
-        dW_plug_eff = min(gamma_plug * A_inner * plug_len_seg, U_in * plug_len_seg * t_p) if has_plug else 0.0
-        max_possible_T += U_out * dz_s * t_p + dW_wall + dW_plug_eff
+    w_total_node[num_layers] = w_base_up_m
+    w_elastic_node[num_layers] = 0.0
 
-    if max_possible_T <= 0:
-        return 0.0
+    W_plug_soil = gamma_soil * A_inner * H_plug if plug_mode == "Open-Ended (Soil Plug)" else 0.0
 
-    low_T, high_T = 0.0, max_possible_T * 1.2
-    for _ in range(60):
-        mid_T = 0.5 * (low_T + high_T)
-        _, _, _, _, T_node_res, _, _, _, _, _, _, _, _, _, _ = run_hollow_tension_partial(
-            layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, mid_T
-        )
-        if float(T_node_res.item(-1)) <= 1e-3:
-            low_T = mid_T
+    if plug_mode == "Open-Ended (Soil Plug)" and H_plug > 0:
+        F_plug_inner_mob = 0.0
+        for i in range(num_layers - 1, -1, -1):
+            z_top, z_bot = depths[i], depths[i + 1]
+            plug_len_seg = max(0.0, z_bot - max(z_top, z_plug_top))
+            if plug_len_seg > 0:
+                sig_h = layers_df.at[i, "Initial Pressuremeter σ'h (kPa)"]
+                t_p = sig_h * np.tan(np.radians(layers_df.at[i, "Peak Friction δ_peak (°)"])) * f_t
+                t_r = sig_h * np.tan(np.radians(layers_df.at[i, "Residual Friction δ_res (°)"])) * f_t
+                w_p = layers_df.at[i, "Peak Disp w_peak (mm)"] / 1000.0
+                w_r = layers_df.at[i, "Residual Disp w_res (mm)"] / 1000.0
+                tm_est, _ = calc_shear_stress(w_base_up_m, t_p, t_r, w_p, w_r)
+                F_plug_inner_mob += U_in * plug_len_seg * tm_est
+
+        if F_plug_inner_mob >= W_plug_soil:
+            T_base_plug = W_plug_soil
+            plug_status = "Plug Lifted with Pile (F_inner >= W_plug)"
         else:
-            high_T = mid_T
+            T_base_plug = F_plug_inner_mob
+            plug_status = "Plug Slips & Stays in Ground (F_inner < W_plug)"
+    else:
+        T_base_plug = 0.0
+        plug_status = "No Internal Soil Plug (Hollow / Closed)"
 
-    return low_T
+    T_node[num_layers] = T_base_plug
+    for i in range(num_layers - 1, -1, -1):
+        z_top, z_bot = depths[i], depths[i + 1]
+        dz = max(z_bot - z_top, 0.01)
+        plug_len_seg = max(0.0, z_bot - max(z_top, z_plug_top))
+
+        sig_h = layers_df.at[i, "Initial Pressuremeter σ'h (kPa)"]
+        d_peak = layers_df.at[i, "Peak Friction δ_peak (°)"]
+        w_p = layers_df.at[i, "Peak Disp w_peak (mm)"] / 1000.0
+        d_res = layers_df.at[i, "Residual Friction δ_res (°)"]
+        w_r = layers_df.at[i, "Residual Disp w_res (mm)"] / 1000.0
+
+        t_p = sig_h * np.tan(np.radians(d_peak)) * f_t
+        t_r = sig_h * np.tan(np.radians(d_res)) * f_t
+        dW_wall = gamma_pile * A_wall * dz
+
+        w_top_est = w_total_node[i + 1] + (T_node[i + 1] * dz) / (E * A_wall)
+        w_mid = 0.5 * (w_total_node[i + 1] + w_top_est)
+
+        t_mob, state = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
+        F_out = U_out * dz * t_mob
+        F_in = U_in * plug_len_seg * t_mob if plug_status.startswith("Plug Lifted") else 0.0
+
+        T_node[i] = T_node[i + 1] + F_out + F_in + dW_wall
+        T_mean = 0.5 * (T_node[i] + T_node[i + 1])
+
+        dw_el = (T_mean * dz) / (E * A_wall)
+        dw_elastic_seg[i] = dw_el
+        w_elastic_node[i] = w_elastic_node[i + 1] + dw_el
+        w_total_node[i] = w_total_node[i + 1] + dw_el
+
+        t_peak_seg[i] = t_p
+        t_res_seg[i] = t_r
+        t_mob_seg[i] = t_mob
+        F_out_seg[i] = F_out
+        F_in_seg[i] = F_in
+        W_wall_seg[i] = dW_wall
+        state_seg[i] = state
+
+    w_fric_node = np.maximum(w_total_node - w_elastic_node, 0.0)
+    cum_fric_seg = np.cumsum(F_out_seg + F_in_seg)
+
+    return (
+        depths,
+        w_total_node,
+        w_elastic_node,
+        w_fric_node,
+        T_node,
+        t_peak_seg,
+        t_res_seg,
+        t_mob_seg,
+        F_out_seg,
+        F_in_seg,
+        cum_fric_seg,
+        dw_elastic_seg,
+        W_wall_seg,
+        state_seg,
+        T_base_plug,
+        plug_status,
+    )
 
 
-def plot_hollow_tension_cross_section(
-    layers_df, depths, D_out, t_wall, end_mode, H_plug, include_plug_weight, T_node, t_mob_seg, state_seg, w_wall_tot, w_plug_tot
-):
+def plot_hollow_tension_cross_section(full_soil_df, pile_length_m, D_out, t_wall, plug_mode, H_plug, T_node, t_mob_seg, state_seg, W_wall_tot, T_plug_val):
     fig, ax = plt.subplots(figsize=(5.6, 6.2))
-    max_depth = depths[-1]
+    soil_depths = [0.0] + full_soil_df["Bottom Depth (m)"].tolist()
+    max_plot_depth = max(soil_depths[-1], pile_length_m)
     D_in = max(D_out - 2.0 * t_wall, 0.0)
     fallback_colors = ("#fdebd0", "#fad7a0", "#f5cba7", "#edbb99", "#e59866", "#d5dbdb")
 
-    for i in range(len(layers_df)):
-        z_top, z_bot = depths[i], depths[i + 1]
+    for i in range(len(full_soil_df)):
+        z_top, z_bot = soil_depths[i], soil_depths[i + 1]
         dz = z_bot - z_top
-        s_type = str(layers_df.at[i, "Soil Type"]).strip()
-        sig_h = layers_df.at[i, "Initial Pressuremeter σ'h (kPa)"]
+        s_type = str(full_soil_df.at[i, "Soil Type"]).strip()
+        sig_h = full_soil_df.at[i, "Initial Pressuremeter σ'h (kPa)"]
 
         color = SOIL_COLORS.get(s_type, fallback_colors[i % len(fallback_colors)])
         for key, val in SOIL_COLORS.items():
@@ -334,73 +414,109 @@ def plot_hollow_tension_cross_section(
         rect_soil = patches.Rectangle((-3.0, z_top), 6.0, dz, facecolor=color, edgecolor="white", linewidth=1.2, alpha=0.9)
         ax.add_patch(rect_soil)
 
-        z_mid = 0.5 * (z_top + z_bot)
-        ax.text(-2.85, z_mid, f"{s_type}\nσ'h = {sig_h:.0f} kPa", va="center", ha="left", fontsize=8.5, fontweight="bold", color="#2c3e50")
-        ax.text(2.85, z_mid, f"τ = {t_mob_seg.item(i):.1f} kPa\n[{state_seg[i]}]", va="center", ha="right", fontsize=8, color="#1a5276")
+        if dz >= 0.35:
+            z_mid = 0.5 * (z_top + z_bot)
+            ax.text(
+                -2.85,
+                z_mid,
+                f"{s_type}\nσ'h = {sig_h:.0f} kPa",
+                va="center",
+                ha="left",
+                fontsize=8.5,
+                fontweight="bold",
+                color="#2c3e50",
+                fontname="Times New Roman",
+            )
+            if z_top < pile_length_m - 1e-4:
+                seg_idx = min(i, len(t_mob_seg) - 1)
+                ax.text(
+                    2.85,
+                    z_mid,
+                    f"τ = {t_mob_seg.item(seg_idx):.1f} kPa\n[{state_seg[seg_idx]}]",
+                    va="center",
+                    ha="right",
+                    fontsize=8,
+                    color="#1a5276",
+                    fontname="Times New Roman",
+                )
+            else:
+                ax.text(
+                    2.85,
+                    z_mid,
+                    "[Below Pile Toe]",
+                    va="center",
+                    ha="right",
+                    fontsize=8,
+                    color="#7f8c8d",
+                    fontname="Times New Roman",
+                )
 
     outer_half_w = 0.52
     wall_vis_w = max(0.08, outer_half_w * (2.0 * t_wall / max(D_out, 0.1)))
     inner_half_w = max(outer_half_w - wall_vis_w, 0.12)
 
-    rect_void = patches.Rectangle((-inner_half_w, 0.0), inner_half_w * 2, max_depth, facecolor="white", edgecolor="none", zorder=4)
+    rect_void = patches.Rectangle((-inner_half_w, 0.0), inner_half_w * 2, pile_length_m, facecolor="white", edgecolor="none", zorder=4)
     ax.add_patch(rect_void)
 
-    if end_mode == "Open-Ended (Soil Plug)" and H_plug > 0:
-        z_plug_top = max(max_depth - H_plug, 0.0)
-        plug_col = "#a6acaf" if include_plug_weight else "#e5e8e8"
-        plug_lbl = (
-            f"Soil Plug (Active)\nH={H_plug:.1f}m | +{w_plug_tot:.1f} kN"
-            if include_plug_weight
-            else f"Soil Plug (Excluded)\nH={H_plug:.1f}m | 0 kN"
-        )
+    if plug_mode == "Open-Ended (Soil Plug)" and H_plug > 0:
+        z_plug_top = max(pile_length_m - H_plug, 0.0)
         rect_plug = patches.Rectangle(
-            (-inner_half_w, z_plug_top), inner_half_w * 2, max_depth - z_plug_top, facecolor=plug_col, alpha=0.78, zorder=5
+            (-inner_half_w, z_plug_top), inner_half_w * 2, pile_length_m - z_plug_top, facecolor="#a6acaf", alpha=0.75, zorder=5
         )
         ax.add_patch(rect_plug)
         ax.text(
-            0, z_plug_top + 0.5 * (max_depth - z_plug_top), plug_lbl, ha="center", va="center", fontsize=7.2, fontweight="bold", color="#1b2631", zorder=7
+            0,
+            z_plug_top + 0.5 * (pile_length_m - z_plug_top),
+            f"Soil Plug\nH={H_plug:.1f}m",
+            ha="center",
+            va="center",
+            fontsize=7.5,
+            fontweight="bold",
+            color="#1b2631",
+            fontname="Times New Roman",
+            zorder=7,
         )
 
-    rect_left = patches.Rectangle((-outer_half_w, 0.0), wall_vis_w, max_depth, facecolor="#566573", edgecolor="#1c2833", linewidth=1.5, zorder=6)
-    rect_right = patches.Rectangle((inner_half_w, 0.0), wall_vis_w, max_depth, facecolor="#566573", edgecolor="#1c2833", linewidth=1.5, zorder=6)
+    rect_left = patches.Rectangle((-outer_half_w, 0.0), wall_vis_w, pile_length_m, facecolor="#566573", edgecolor="#1c2833", linewidth=1.5, zorder=6)
+    rect_right = patches.Rectangle((inner_half_w, 0.0), wall_vis_w, pile_length_m, facecolor="#566573", edgecolor="#1c2833", linewidth=1.5, zorder=6)
     ax.add_patch(rect_left)
     ax.add_patch(rect_right)
-
-    if end_mode == "Closed-Ended (Sealed Toe)":
-        rect_cap = patches.Rectangle((-outer_half_w, max_depth - max_depth * 0.025), outer_half_w * 2, max_depth * 0.025, facecolor="#2c3e50", zorder=7)
-        ax.add_patch(rect_cap)
 
     t_head_val = float(T_node.item(0))
     ax.annotate(
         f"T0 (Uplift) = {t_head_val:,.0f} kN ↑",
-        xy=(0, -max_depth * 0.14),
+        xy=(0, -max_plot_depth * 0.14),
         xytext=(0, 0.0),
         ha="center",
         va="top",
         fontsize=9.5,
         fontweight="bold",
         color="#c0392b",
+        fontname="Times New Roman",
         arrowprops=dict(facecolor="#c0392b", edgecolor="#c0392b", width=2.5, headwidth=8),
     )
 
     ax.annotate(
-        f"T_base = 0 | W_wall={w_wall_tot:.1f} + W_plug={w_plug_tot:.1f} kN ↓",
-        xy=(0, max_depth + max_depth * 0.13),
-        xytext=(0, max_depth),
+        f"W_wall={W_wall_tot:,.1f}kN | T_plug={T_plug_val:,.1f}kN ↓",
+        xy=(0, pile_length_m + max_plot_depth * 0.12),
+        xytext=(0, pile_length_m),
         ha="center",
         va="bottom",
         fontsize=8.2,
         fontweight="bold",
         color="#117864",
+        fontname="Times New Roman",
+        bbox=dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="none", alpha=0.8),
         arrowprops=dict(facecolor="#117864", edgecolor="#117864", width=2, headwidth=7),
+        zorder=8,
     )
 
     ax.set_xlim(-3.0, 3.0)
-    ax.set_ylim(max_depth + max_depth * 0.18, -max_depth * 0.18)
+    ax.set_ylim(max_plot_depth + max_plot_depth * 0.18, -max_plot_depth * 0.18)
     ax.set_xticks([])
     ax.set_ylabel("Depth (m)", fontname="Times New Roman")
     ax.set_title(
-        f"Hollow Tension Pile (D_out={D_out}m, D_in={D_in:.2f}m, t={t_wall*1000:.0f}mm)",
+        f"Hollow Tension Pile (D_out={D_out}m, D_in={D_in:.2f}m, L={pile_length_m:.2f}m)",
         fontsize=10.2,
         fontweight="bold",
         fontname="Times New Roman",
@@ -408,10 +524,19 @@ def plot_hollow_tension_cross_section(
 
     plt.tight_layout()
     return fig
+def sync_depths_and_thickness(df):
+    df = df.copy().reset_index(drop=True)
+    if len(df) == 0:
+        return df
+    th = pd.to_numeric(df["Layer Thickness (m)"], errors="coerce").fillna(1.0).clip(lower=0.05)
+    df["Layer Thickness (m)"] = th.round(3)
+    df["Bottom Depth (m)"] = th.cumsum().round(3)
+    return df
 
 
 def build_preset_df(preset_name, f_peak, f_res):
     cols = (
+        "Layer Thickness (m)",
         "Bottom Depth (m)",
         "Soil Type",
         "Initial Pressuremeter σ'h (kPa)",
@@ -422,16 +547,16 @@ def build_preset_df(preset_name, f_peak, f_res):
     )
     if preset_name == "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)":
         rows = (
-            (1.0, "Fill", 40.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
-            (2.0, "Fill", 45.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
-            (3.0, "Silt", 55.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
-            (4.0, "Silt", 65.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
-            (5.0, "Marl", 85.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
-            (6.0, "Marl", 95.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
-            (7.0, "Clay", 105.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 10.0),
-            (8.0, "Dense Sand", 130.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
-            (9.0, "Dense Sand", 145.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
-            (10.0, "Dense Sand", 160.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
+            (1.0, 1.0, "Fill", 40.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
+            (1.0, 2.0, "Fill", 45.0, round(25.0 * f_peak, 1), 4.0, round(24.0 * f_res, 1), 9.0),
+            (1.0, 3.0, "Silt", 55.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
+            (1.0, 4.0, "Silt", 65.0, round(27.0 * f_peak, 1), 3.5, round(23.0 * f_res, 1), 8.5),
+            (1.0, 5.0, "Marl", 85.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
+            (1.0, 6.0, "Marl", 95.0, round(29.0 * f_peak, 1), 3.0, round(22.0 * f_res, 1), 9.0),
+            (1.0, 7.0, "Clay", 105.0, round(24.0 * f_peak, 1), 3.0, round(16.0 * f_res, 1), 10.0),
+            (1.0, 8.0, "Dense Sand", 130.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
+            (1.0, 9.0, "Dense Sand", 145.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
+            (1.0, 10.0, "Dense Sand", 160.0, round(35.8 * f_peak, 1), 2.0, round(30.1 * f_res, 1), 6.0),
         )
         return pd.DataFrame.from_records(rows, columns=cols)
 
@@ -444,7 +569,7 @@ def build_preset_df(preset_name, f_peak, f_res):
     }
     s0, ds, dp, wp, dr, wr = params.get(preset_name)
     rows = tuple(
-        (float(i + 1), preset_name, s0 + i * ds, round(dp * f_peak, 1), wp, round(dr * f_res, 1), wr)
+        (1.0, float(i + 1), preset_name, s0 + i * ds, round(dp * f_peak, 1), wp, round(dr * f_res, 1), wr)
         for i in range(10)
     )
     return pd.DataFrame.from_records(rows, columns=cols)
@@ -471,218 +596,154 @@ D_in, A_gross, A_inner, A_wall, U_out, U_in = get_hollow_geometry(D_out, t_wall)
 st.sidebar.caption(f"D_in = {D_in:.3f} m | A_wall = {A_wall:.4f} m² | A_inner = {A_inner:.4f} m²")
 
 st.sidebar.markdown("---")
-st.sidebar.header("2. Internal Soil Plug Weight Options")
-end_mode = st.sidebar.selectbox(
-    "Hollow Pile End Condition",
-    ("Open-Ended (Soil Plug)", "Open-Ended Empty (No Plug)", "Closed-Ended (Sealed Toe)"),
+st.sidebar.header("2. Internal Soil Plug & Uplift Parameters")
+plug_mode = st.sidebar.selectbox(
+    "Internal Plug Condition",
+    ("Open-Ended (Soil Plug)", "Open-Ended (No Plug / Clean Pipe)", "Closed-Ended (Sealed Toe)"),
 )
-
 H_plug = 0.0
-include_plug_weight = False
-gamma_plug = 18.0
-
-if end_mode == "Open-Ended (Soil Plug)":
+gamma_soil = 18.0
+if plug_mode == "Open-Ended (Soil Plug)":
     H_plug = st.sidebar.number_input(
-        "Internal Soil Plug Height H_plug (m from toe):",
+        "Soil Plug Height H_plug (m from toe):",
         min_value=0.0,
         max_value=float(L_pile),
         value=min(6.0, float(L_pile)),
         step=0.5,
     )
-    include_plug_weight = st.sidebar.checkbox(
-        "Include Internal Soil Plug Weight in Uplift Resistance",
-        value=True,
-        help="When checked, the effective weight of the soil plug (limited by inner wall shear) adds to uplift capacity. Uncheck to ignore plug weight.",
-    )
-    if include_plug_weight:
-        gamma_plug = st.sidebar.number_input("Soil Plug Unit Weight γ_plug (kN/m³):", min_value=0.0, max_value=30.0, value=18.0, step=0.5)
+    gamma_soil = st.sidebar.number_input("Plug Soil Unit Weight γ_soil (kN/m³)", min_value=10.0, max_value=26.0, value=18.5, step=0.5)
 
 soil_preset = st.sidebar.selectbox(
     "Soil Profile Preset",
     ("Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)", "Dense Sand", "Loose Sand", "Clay", "Marl", "Silt"),
 )
-default_layers = build_preset_df(soil_preset, f_peak, f_res)
-default_layers["Bottom Depth (m)"] = (default_layers["Bottom Depth (m)"] * (L_pile / 10.0)).round(2)
+
+preset_key = f"{pile_mat}_{soil_preset}"
+if "ht_layers_df" not in st.session_state or st.session_state.get("ht_preset_key") != preset_key:
+    st.session_state["ht_layers_df"] = build_preset_df(soil_preset, f_peak, f_res)
+    st.session_state["ht_preset_key"] = preset_key
 
 st.sidebar.markdown("---")
-st.sidebar.header("3. Uplift Load Range & Physics Options")
-T_max_user = st.sidebar.number_input("Max Uplift Load T_max (kN):", min_value=100.0, max_value=50000.0, value=3000.0, step=100.0)
+st.sidebar.header("3. Uplift Load Range")
+T_max_user = st.sidebar.number_input("Max Uplift Load T_max (kN):", min_value=100.0, max_value=50000.0, value=2500.0, step=100.0)
 use_tension_factor = st.sidebar.checkbox("Optional: Apply Tension Friction Factor (Default = Pure Physics 1.0)", value=False)
-f_tension_opt = st.sidebar.slider("Tension Friction Multiplier α_t:", 0.5, 1.0, 0.8, 0.05) if use_tension_factor else 1.0
+f_t = st.sidebar.slider("Tension Friction Multiplier α_t:", 0.5, 1.0, 0.8, 0.05) if use_tension_factor else 1.0
 
-st.subheader("1. Soil Layers Input Table (Editable)")
+st.subheader("1. Soil Profile & Layer Thickness Table (Editable)")
+
+btn_c1, btn_c2, btn_c3, _ = st.columns([1.1, 1.2, 1.1, 2.6])
+with btn_c1:
+    if st.button("+ Add Soil Layer", use_container_width=True):
+        cur_df = st.session_state["ht_layers_df"].copy()
+        if len(cur_df) > 0:
+            last_row = cur_df.iloc[-1].to_dict()
+            last_row["Layer Thickness (m)"] = 1.0
+            last_row["Bottom Depth (m)"] = round(float(last_row["Bottom Depth (m)"]) + 1.0, 3)
+        else:
+            last_row = {
+                "Layer Thickness (m)": 1.0,
+                "Bottom Depth (m)": 1.0,
+                "Soil Type": "Dense Sand",
+                "Initial Pressuremeter σ'h (kPa)": 100.0,
+                "Peak Friction δ_peak (°)": round(35.8 * f_peak, 1),
+                "Peak Disp w_peak (mm)": 2.0,
+                "Residual Friction δ_res (°)": round(30.1 * f_res, 1),
+                "Residual Disp w_res (mm)": 6.0,
+            }
+        st.session_state["ht_layers_df"] = pd.concat([cur_df, pd.DataFrame([last_row])], ignore_index=True)
+        st.rerun()
+
+with btn_c2:
+    if st.button("- Remove Last Layer", use_container_width=True):
+        cur_df = st.session_state["ht_layers_df"].copy()
+        if len(cur_df) > 1:
+            st.session_state["ht_layers_df"] = cur_df.iloc[:-1].reset_index(drop=True)
+            st.rerun()
+
+with btn_c3:
+    if st.button("Reset Preset Profile", use_container_width=True):
+        st.session_state["ht_layers_df"] = build_preset_df(soil_preset, f_peak, f_res)
+        st.rerun()
+
+st.caption(f"Operator-set Pile Length L = {L_pile:.2f} m. Edit Layer Thickness (m) to update Bottom Depth (m) automatically.")
+
 edited_df = st.data_editor(
-    default_layers,
+    st.session_state["ht_layers_df"],
     num_rows="dynamic",
     use_container_width=True,
     hide_index=True,
+    key="ht_soil_editor",
     column_config={
-        "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True)
+        "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
+        "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
+        "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
     },
 )
 
-with st.expander("Optional: Field Hollow Pile Uplift Test Data for Comparison on Graph"):
-    field_rows = ((0.0, 0.0), (250.0, 1.1), (500.0, 2.9), (750.0, 6.4), (950.0, 14.8))
+if len(edited_df) > 0:
+    cleaned_edit = edited_df.copy()
+    cleaned_edit["Layer Thickness (m)"] = pd.to_numeric(cleaned_edit["Layer Thickness (m)"], errors="coerce").fillna(1.0)
+    cleaned_edit["Soil Type"] = cleaned_edit["Soil Type"].fillna("Dense Sand")
+    cleaned_edit["Initial Pressuremeter σ'h (kPa)"] = pd.to_numeric(cleaned_edit["Initial Pressuremeter σ'h (kPa)"], errors="coerce").fillna(100.0)
+    cleaned_edit["Peak Friction δ_peak (°)"] = pd.to_numeric(cleaned_edit["Peak Friction δ_peak (°)"], errors="coerce").fillna(30.0)
+    cleaned_edit["Peak Disp w_peak (mm)"] = pd.to_numeric(cleaned_edit["Peak Disp w_peak (mm)"], errors="coerce").fillna(3.0)
+    cleaned_edit["Residual Friction δ_res (°)"] = pd.to_numeric(cleaned_edit["Residual Friction δ_res (°)"], errors="coerce").fillna(25.0)
+    cleaned_edit["Residual Disp w_res (mm)"] = pd.to_numeric(cleaned_edit["Residual Disp w_res (mm)"], errors="coerce").fillna(8.0)
+    synced_df = sync_depths_and_thickness(cleaned_edit)
+    if not synced_df.equals(st.session_state["ht_layers_df"]):
+        st.session_state["ht_layers_df"] = synced_df
+        st.rerun()
+
+full_soil_df = st.session_state["ht_layers_df"].copy().reset_index(drop=True)
+layers_df = slice_layers_to_pile_length(full_soil_df, L_pile)
+
+with st.expander("Optional: Field Uplift Load Test Data for Comparison on Graph"):
+    field_rows = ((0.0, 0.0), (250.0, 1.1), (500.0, 3.0), (750.0, 6.8), (950.0, 15.0))
     field_test_df = st.data_editor(
         pd.DataFrame.from_records(field_rows, columns=("Measured Uplift Load T0 (kN)", "Measured Head Uplift w0 (mm)")),
         num_rows="dynamic",
         use_container_width=True,
         hide_index=True,
     )
-
-layers_df = (
-    edited_df.dropna(subset=["Bottom Depth (m)", "Initial Pressuremeter σ'h (kPa)"])
-    .sort_values(by="Bottom Depth (m)")
-    .reset_index(drop=True)
-)
-def run_hollow_tension_from_base(
-    layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, w_base_up_m
-):
-    D_in, A_gross, A_inner, A_wall, U_out, U_in = get_hollow_geometry(D_out, t_wall)
-    num_layers = len(layers_df)
-    depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
-    L_total = depths[-1]
-    has_plug = (end_mode == "Open-Ended (Soil Plug)") and (H_plug > 0.0) and include_plug_weight
-    z_plug_top = max(L_total - H_plug, 0.0) if has_plug else L_total
-
-    w_total_node = np.zeros(num_layers + 1)
-    w_elastic_node = np.zeros(num_layers + 1)
-    T_node = np.zeros(num_layers + 1)
-
-    t_peak_seg = np.zeros(num_layers)
-    t_res_seg = np.zeros(num_layers)
-    t_mob_seg = np.zeros(num_layers)
-    F_out_seg = np.zeros(num_layers)
-    W_wall_seg = np.zeros(num_layers)
-    W_plug_seg = np.zeros(num_layers)
-    dw_elastic_seg = np.zeros(num_layers)
-    state_seg = [""] * num_layers
-
-    w_total_node[num_layers] = w_base_up_m
-    w_elastic_node[num_layers] = 0.0
-    T_node[num_layers] = 0.0
-
-    total_plug_raw = 0.0
-    total_plug_inner_cap = 0.0
-
-    for i in range(num_layers - 1, -1, -1):
-        z_top, z_bot = depths[i], depths[i + 1]
-        dz = max(z_bot - z_top, 0.01)
-        plug_len_seg = max(0.0, z_bot - max(z_top, z_plug_top)) if has_plug else 0.0
-
-        sig_h = layers_df.at[i, "Initial Pressuremeter σ'h (kPa)"]
-        d_peak = layers_df.at[i, "Peak Friction δ_peak (°)"]
-        w_p = layers_df.at[i, "Peak Disp w_peak (mm)"] / 1000.0
-        d_res = layers_df.at[i, "Residual Friction δ_res (°)"]
-        w_r = layers_df.at[i, "Residual Disp w_res (mm)"] / 1000.0
-
-        t_p = sig_h * np.tan(np.radians(d_peak)) * f_tension_opt
-        t_r = sig_h * np.tan(np.radians(d_res)) * f_tension_opt
-
-        w_top_est = w_total_node[i + 1] + (T_node[i + 1] * dz) / (E * A_wall)
-        w_mid = 0.5 * (w_total_node[i + 1] + w_top_est)
-
-        t_mob, state = calc_shear_stress(w_mid, t_p, t_r, w_p, w_r)
-        F_out = U_out * dz * t_mob
-        dW_wall = gamma_pile * A_wall * dz
-
-        if has_plug and plug_len_seg > 0:
-            dW_plug_raw = gamma_plug * A_inner * plug_len_seg
-            f_in_avail = U_in * plug_len_seg * t_mob
-            dW_plug_eff = min(dW_plug_raw, f_in_avail)
-            total_plug_raw += dW_plug_raw
-            total_plug_inner_cap += f_in_avail
-        else:
-            dW_plug_eff = 0.0
-
-        T_node[i] = T_node[i + 1] + F_out + dW_wall + dW_plug_eff
-        T_mean = 0.5 * (T_node[i] + T_node[i + 1])
-
-        dw_el = (T_mean * dz) / (E * A_wall)
-        dw_elastic_seg[i] = dw_el
-        w_elastic_node[i] = w_elastic_node[i + 1] + dw_el
-        w_total_node[i] = w_total_node[i + 1] + dw_el
-
-        t_peak_seg[i] = t_p
-        t_res_seg[i] = t_r
-        t_mob_seg[i] = t_mob
-        F_out_seg[i] = F_out
-        W_wall_seg[i] = dW_wall
-        W_plug_seg[i] = dW_plug_eff
-        state_seg[i] = state
-
-    w_fric_node = np.maximum(w_total_node - w_elastic_node, 0.0)
-    cum_fric_seg = np.cumsum(F_out_seg)
-
-    if not has_plug:
-        plug_status = "Plug Excluded (Hollow Wall Weight Only)"
-    elif total_plug_inner_cap >= total_plug_raw:
-        plug_status = f"Plug Lifted with Pile (+{np.sum(W_plug_seg):.1f} kN Soil Weight)"
-    else:
-        plug_status = f"Partial Plug Slip (Inner Friction Limits Plug to +{np.sum(W_plug_seg):.1f} kN)"
-
-    return (
-        depths,
-        w_total_node,
-        w_elastic_node,
-        w_fric_node,
-        T_node,
-        t_peak_seg,
-        t_res_seg,
-        t_mob_seg,
-        F_out_seg,
-        cum_fric_seg,
-        dw_elastic_seg,
-        W_wall_seg,
-        W_plug_seg,
-        state_seg,
-        plug_status,
-    )
-
 if len(layers_df) > 0:
-    T_threshold_zero_toe = find_max_hollow_uplift_zero_base(
-        layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt
-    )
+    T_threshold_zero_toe = find_max_hollow_uplift_zero_base(layers_df, E, D_out, t_wall, gamma_pile, gamma_soil, plug_mode, H_plug, f_t)
     T0_list, w0_tot_list, w0_el_list, w0_fr_list, cum_fric_list = [], [], [], [], []
     partial_loads = np.linspace(0.0, min(T_threshold_zero_toe, T_max_user), 40) if T_threshold_zero_toe > 0 else []
-
     for t_val in partial_loads:
-        depths_p, wt, we, wf, Tn, tp_p, tr_p, tm_p, Fo_p, cf, dwe_p, Ww_p, Wp_p, st_p, pmsg_p = run_hollow_tension_partial(
-        layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, t_val
+        res_p = run_hollow_tension_partial(
+            layers_df, E, D_out, t_wall, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, t_val
         )
-        T0_list.append(float(Tn.item(0)))
-        w0_tot_list.append(float(wt.item(0) * 1000.0))
-        w0_el_list.append(float(we.item(0) * 1000.0))
-        w0_fr_list.append(float(wf.item(0) * 1000.0))
-        cum_fric_list.append(float(cf.item(-1)))
+        T0_list.append(float(res_p[4].item(0)))
+        w0_tot_list.append(float(res_p[1].item(0) * 1000.0))
+        w0_el_list.append(float(res_p[2].item(0) * 1000.0))
+        w0_fr_list.append(float(res_p[3].item(0) * 1000.0))
+        cum_fric_list.append(float(res_p[10].item(-1)))
 
     wb_grid = np.linspace(0.0001, 0.08, 220)
     peak_uplift_capacity = max(T0_list) if len(T0_list) > 0 else 0.0
     for wb in wb_grid:
-        depths_b, wt, we, wf, Tn, tp_b, tr_b, tm_b, Fo_b, cf, dwe_b, Ww_b, Wp_b, st_b, pmsg_b = run_hollow_tension_from_base(
-            layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, wb
+        res_b = run_hollow_tension_from_base(
+            layers_df, E, D_out, t_wall, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, wb
         )
-        t_curr = float(Tn.item(0))
-        w_curr_mm = float(wt.item(0) * 1000.0)
+        t_curr = float(res_b[4].item(0))
+        w_curr_mm = float(res_b[1].item(0) * 1000.0)
         peak_uplift_capacity = max(peak_uplift_capacity, t_curr)
         T0_list.append(t_curr)
         w0_tot_list.append(w_curr_mm)
-        w0_el_list.append(float(we.item(0) * 1000.0))
-        w0_fr_list.append(float(wf.item(0) * 1000.0))
-        cum_fric_list.append(float(cf.item(-1)))
+        w0_el_list.append(float(res_b[2].item(0) * 1000.0))
+        w0_fr_list.append(float(res_b[3].item(0) * 1000.0))
+        cum_fric_list.append(float(res_b[10].item(-1)))
         if t_curr >= T_max_user and wb > 0.01:
             break
 
-
-
     st.markdown("---")
-    st.subheader("2. Interactive Hollow Pile Uplift Evaluation & Plug Weight Impact")
+    st.subheader("2. Interactive Hollow Pile Uplift Evaluation & Plugging Analysis")
 
     target_T0 = st.slider(
-        "Select Evaluation Uplift Head Load T0 (kN):",
+        "Select Evaluation Uplift Load T0 (kN):",
         min_value=0.0,
         max_value=float(T_max_user),
-        value=min(round(T_threshold_zero_toe * 0.5, 1), float(T_max_user)),
+        value=min(round(T_threshold_zero_toe * 0.6, 1), float(T_max_user)),
         step=10.0,
     )
 
@@ -697,23 +758,20 @@ if len(layers_df) > 0:
             t_res_seg,
             t_mob_seg,
             F_out_seg,
+            F_in_seg,
             cum_fric_seg,
             dw_elastic_seg,
             W_wall_seg,
-            W_plug_seg,
             state_seg,
+            T_plug_eval,
             plug_status_eval,
-        ) = run_hollow_tension_partial(
-            layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, target_T0
-        )
+        ) = run_hollow_tension_partial(layers_df, E, D_out, t_wall, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, target_T0)
     else:
         low_wb, high_wb = 0.0, 0.08
         for _ in range(55):
             mid_wb = 0.5 * (low_wb + high_wb)
-            _, _, _, _, T_tmp, _, _, _, _, _, _, _, _, _, _ = run_hollow_tension_from_base(
-                layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, mid_wb
-            )
-            if float(T_tmp.item(0)) < target_T0:
+            res_tmp = run_hollow_tension_from_base(layers_df, E, D_out, t_wall, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, mid_wb)
+            if float(res_tmp[4].item(0)) < target_T0:
                 low_wb = mid_wb
             else:
                 high_wb = mid_wb
@@ -728,50 +786,45 @@ if len(layers_df) > 0:
             t_res_seg,
             t_mob_seg,
             F_out_seg,
+            F_in_seg,
             cum_fric_seg,
             dw_elastic_seg,
             W_wall_seg,
-            W_plug_seg,
             state_seg,
+            T_plug_eval,
             plug_status_eval,
-        ) = run_hollow_tension_from_base(
-            layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, 0.5 * (low_wb + high_wb)
-        )
+        ) = run_hollow_tension_from_base(layers_df, E, D_out, t_wall, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, 0.5 * (low_wb + high_wb))
 
     t0_eval = float(T_node.item(0))
     w0_tot_eval = float(w_total_node.item(0) * 1000.0)
     w0_el_eval = float(w_elastic_node.item(0) * 1000.0)
     w0_fr_eval = float(w_fric_node.item(0) * 1000.0)
-    w_wall_tot = float(np.sum(W_wall_seg))
-    w_plug_tot = float(np.sum(W_plug_seg))
-    total_resisting_weight = w_wall_tot + w_plug_tot
-    wall_tensile_mpa = (t0_eval / A_wall) / 1000.0
+    W_wall_tot = float(np.sum(W_wall_seg))
+    wall_stress_mpa = (t0_eval / A_wall) / 1000.0
 
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Uplift Head Load T0", f"{t0_eval:,.1f} kN", f"Wall Stress: {wall_tensile_mpa:.1f} MPa")
+    m1.metric("Uplift Head Load T0", f"{t0_eval:,.1f} kN", f"Wall Stress: {wall_stress_mpa:.1f} MPa")
     m2.metric("Total Head Uplift w0", f"{w0_tot_eval:.2f} mm")
-    m3.metric("Total Resisting Weight W", f"{total_resisting_weight:,.1f} kN", f"Wall: {w_wall_tot:.1f} + Plug: {w_plug_tot:.1f} kN")
+    m3.metric("Wall Weight + Plug Load", f"{W_wall_tot + T_plug_eval:,.1f} kN", f"Wall: {W_wall_tot:.1f} | Plug: {T_plug_eval:.1f}")
     m4.metric("Peak Uplift Capacity T_ult", f"{peak_uplift_capacity:,.1f} kN", f"w_base=0 limit: {T_threshold_zero_toe:,.0f} kN")
 
     if target_T0 > t0_eval + 5.0:
-        st.error(f"כשל שליפה בכלונס חלול: כוח השליפה המבוקש ({target_T0:,.0f} kN) עובר את תסבולת השליפה המרבית ({peak_uplift_capacity:,.1f} kN).")
+        st.error(f"Pullout Failure: Requested uplift load ({target_T0:,.0f} kN) exceeds hollow pile capacity ({peak_uplift_capacity:,.1f} kN).")
 
     st.info(
-        f"Plug Status: **{plug_status_eval}** | Elastic Wall Elongation = {w0_el_eval:.2f} mm | Interface/Toe Slip = {w0_fr_eval:.2f} mm"
+        f"Plug Behavior: **{plug_status_eval}** | Elastic Wall Elongation = {w0_el_eval:.2f} mm | Interface/Toe Slip = {w0_fr_eval:.2f} mm"
     )
 
     c_vis, c_curve = st.columns([1.0, 1.45])
     with c_vis:
-        fig_soil = plot_hollow_tension_cross_section(
-            layers_df, depths, D_out, t_wall, end_mode, H_plug, include_plug_weight, T_node, t_mob_seg, state_seg, w_wall_tot, w_plug_tot
-        )
+        fig_soil = plot_hollow_tension_cross_section(full_soil_df, L_pile, D_out, t_wall, plug_mode, H_plug, T_node, t_mob_seg, state_seg, W_wall_tot, T_plug_eval)
         st.pyplot(fig_soil)
 
     with c_curve:
         fig_ls, ax_a = plt.subplots(figsize=(6.8, 5.2))
         ax_a.plot(w0_tot_list, T0_list, label="Model: Total Uplift (w_total)", color="#1f497d", linewidth=2.4)
         ax_a.plot(w0_el_list, T0_list, "--", label="Model: Elastic Wall Elongation (w_elastic)", color="#2e75b6")
-        ax_a.plot(w0_fr_list, T0_list, "-.", label="Model: Outer Shaft/Toe Slip (w_fric)", color="#e67e22")
+        ax_a.plot(w0_fr_list, T0_list, "-.", label="Model: Shaft/Toe Slip (w_fric)", color="#e67e22")
 
         clean_field = field_test_df.dropna()
         if len(clean_field) > 0:
@@ -785,14 +838,13 @@ if len(layers_df) > 0:
                 label="Field Uplift Test (Measured)",
             )
 
-        ax_a.axhline(total_resisting_weight, color="brown", linestyle=":", label=f"Total Weight W_wall+W_plug ({total_resisting_weight:.1f} kN)")
         ax_a.axhline(peak_uplift_capacity, color="green", linestyle=":", label=f"Peak Uplift Capacity ({peak_uplift_capacity:.0f} kN)")
         ax_a.scatter([w0_tot_eval], [t0_eval], color="red", s=80, zorder=6, label="Current Evaluation Point")
         ax_a.set_ylim(0, max(T_max_user, peak_uplift_capacity) * 1.08)
         ax_a.set_xlim(0, 50)
         ax_a.set_xlabel("Pile Head Upward Displacement w0 (mm)", fontname="Times New Roman")
         ax_a.set_ylabel("Pile Head Uplift Load T0 (kN)", fontname="Times New Roman")
-        ax_a.set_title("Hollow Pile Uplift Load-Displacement Curve", fontname="Times New Roman", fontweight="bold")
+        ax_a.set_title("Hollow Pile Tension / Uplift Load-Displacement Curve", fontname="Times New Roman", fontweight="bold")
         ax_a.grid(True, linestyle="--", alpha=0.5)
         ax_a.legend(fontsize=8)
         plt.tight_layout()
@@ -823,30 +875,25 @@ if len(layers_df) > 0:
 
         for step_idx, t_req in enumerate(step_loads):
             if t_req <= T_threshold_zero_toe:
-                d_s, wt_s, we_s, wf_s, Tn_s, _, _, _, _, _, _, _, Wp_s, _, p_msg_s = run_hollow_tension_partial(
-                    layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, t_req
-                )
+                res_s = run_hollow_tension_partial(layers_df, E, D_out, t_wall, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, t_req)
                 failed_step = False
             else:
                 low_wb, high_wb = 0.0, 0.08
                 for _ in range(55):
                     mid_wb = 0.5 * (low_wb + high_wb)
-                    _, _, _, _, T_tmp, _, _, _, _, _, _, _, _, _, _ = run_hollow_tension_from_base(
-                        layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, mid_wb
-                    )
-                    if float(T_tmp.item(0)) < t_req:
+                    res_tmp = run_hollow_tension_from_base(layers_df, E, D_out, t_wall, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, mid_wb)
+                    if float(res_tmp[4].item(0)) < t_req:
                         low_wb = mid_wb
                     else:
                         high_wb = mid_wb
-                d_s, wt_s, we_s, wf_s, Tn_s, _, _, _, _, _, _, _, Wp_s, _, p_msg_s = run_hollow_tension_from_base(
-                    layers_df, E, D_out, t_wall, gamma_pile, end_mode, H_plug, include_plug_weight, gamma_plug, f_tension_opt, 0.5 * (low_wb + high_wb)
-                )
-                failed_step = t_req > float(Tn_s.item(0)) + 5.0
+                res_s = run_hollow_tension_from_base(layers_df, E, D_out, t_wall, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, 0.5 * (low_wb + high_wb))
+                failed_step = t_req > float(res_s[4].item(0)) + 5.0
 
+            d_s, wt_s, we_s, wf_s, Tn_s = res_s[0], res_s[1], res_s[2], res_s[3], res_s[4]
             t_act = float(Tn_s.item(0))
             wt_mm = float(wt_s.item(0) * 1000.0)
             we_mm = float(we_s.item(0) * 1000.0)
-            st_msg = "OK (Partial)" if t_req <= T_threshold_zero_toe else ("Pullout Failure!" if failed_step else str(p_msg_s))
+            st_msg = "OK (Partial)" if t_req <= T_threshold_zero_toe else ("Pullout Failure!" if failed_step else str(res_s[15]))
 
             sim_records.append({
                 "Step": step_idx,
@@ -854,7 +901,7 @@ if len(layers_df) > 0:
                 "Achieved Uplift T0 (kN)": round(t_act, 1),
                 "Head Uplift w0 (mm)": round(wt_mm, 2),
                 "Elastic Elong. (mm)": round(we_mm, 2),
-                "Eff. Plug Weight (kN)": round(float(np.sum(Wp_s)), 1),
+                "Plug Uplift Load (kN)": round(float(res_s[14]), 1),
                 "Status / Plug": st_msg,
             })
 
@@ -872,298 +919,10 @@ if len(layers_df) > 0:
         st.session_state["sim_ht10_profiles"] = step_profiles
 
         sim_ht10_df = st.session_state["sim_ht10_df"]
-        c_tbl10, c_plt10 = st.columns([1.2, 1.2])
-        with c_tbl10:
-            st.dataframe(sim_ht10_df, use_container_width=True, hide_index=True)
+        st.dataframe(sim_ht10_df, use_container_width=True, hide_index=True)
 
-        with c_plt10:
-            fig_10, ax_10 = plt.subplots(figsize=(6.2, 4.5))
-            ax_10.plot(T0_list, w0_tot_list, color="#aeb6bf", linestyle="--", linewidth=1.5, label="Continuous Model Curve")
-            ax_10.plot(
-                sim_ht10_df["Achieved Uplift T0 (kN)"],
-                sim_ht10_df["Head Uplift w0 (mm)"],
-                "s-",
-                color="#d35400",
-                linewidth=2.2,
-                markersize=7,
-                label="10-Step Simulated Uplift",
-            )
-            ax_10.set_xlabel("Pile Head Uplift Load T0 (kN)", fontname="Times New Roman")
-            ax_10.set_ylabel("Pile Head Upward Disp w0 (mm)", fontname="Times New Roman")
-            ax_10.set_title("10-Step Simulated Hollow Pile Uplift Test", fontname="Times New Roman", fontweight="bold")
-            ax_10.grid(True, linestyle="--", alpha=0.5)
-            ax_10.legend(fontsize=8.5)
-            plt.tight_layout()
-            st.pyplot(fig_10)
-            fig_10_for_excel = fig_10
-
-        if len(step_profiles) > 0:
-            st.markdown("#### Depth Profiles Across Pre-Failure Uplift Steps (Including Pile Toe)")
-            col_10w, col_10s = st.columns(2)
-            cmap_steps = plt.get_cmap("viridis", len(step_profiles))
-
-            with col_10w:
-                fig_10w, ax_10w = plt.subplots(figsize=(6.2, 5.2))
-                for idx_p, prof in enumerate(step_profiles):
-                    ax_10w.plot(
-                        prof["w_mm"],
-                        prof["depths"],
-                        marker="o",
-                        markersize=4.5,
-                        linewidth=1.8,
-                        color=cmap_steps(idx_p),
-                        label=f"Step {prof['step']}: T0={prof['T0']:.0f} kN",
-                    )
-                ax_10w.invert_yaxis()
-                ax_10w.set_xlabel("Upward Axial Displacement w(z) [mm]", fontweight="bold", fontname="Times New Roman")
-                ax_10w.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
-                ax_10w.set_title("Upward Displacement Along Hollow Pile & Toe", fontweight="bold", fontname="Times New Roman")
-                ax_10w.grid(True, linestyle="--", alpha=0.5)
-                ax_10w.legend(fontsize=7.5, loc="lower right")
-                plt.tight_layout()
-                st.pyplot(fig_10w)
-                fig_10w_for_excel = fig_10w
-
-            with col_10s:
-                fig_10s, ax_10s = plt.subplots(figsize=(6.2, 5.2))
-                for idx_p, prof in enumerate(step_profiles):
-                    ax_10s.plot(
-                        prof["sigma_wall_kPa"],
-                        prof["depths"],
-                        marker="^",
-                        markersize=4.5,
-                        linewidth=1.8,
-                        color=cmap_steps(idx_p),
-                        label=f"Step {prof['step']}: T0={prof['T0']:.0f} kN",
-                    )
-                ax_10s.invert_yaxis()
-                ax_10s.set_xlabel("Wall Tensile Stress σ_wall(z) = T(z)/A_wall [kPa]", fontweight="bold", fontname="Times New Roman")
-                ax_10s.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
-                ax_10s.set_title("Wall Tensile Stress Along Hollow Pile & Toe", fontweight="bold", fontname="Times New Roman")
-                ax_10s.grid(True, linestyle="--", alpha=0.5)
-                ax_10s.legend(fontsize=7.5, loc="lower right")
-                plt.tight_layout()
-                st.pyplot(fig_10s)
-                fig_10s_for_excel = fig_10s
-
-    st.subheader("3. Combined Depth Profile: Tensile Load & Upward Displacement Along Hollow Pile")
-    fig_comb, ax_load = plt.subplots(figsize=(10.5, 5.2))
-
-    for i in range(len(layers_df)):
-        z_top, z_bot = depths[i], depths[i + 1]
-        s_type = str(layers_df.at[i, "Soil Type"]).strip()
-        bg_col = SOIL_COLORS.get(s_type, "#f2f4f4")
-        ax_load.axhspan(z_top, z_bot, facecolor=bg_col, alpha=0.35)
-        ax_load.text(
-            max(float(T_node.item(0)) * 0.02, 5.0),
-            0.5 * (z_top + z_bot),
-            f"{s_type} (τ={t_mob_seg.item(i):.1f} kPa | dW_wall={W_wall_seg.item(i):.1f} | dW_plug={W_plug_seg.item(i):.1f} kN)",
-            va="center",
-            ha="left",
-            fontsize=7.8,
-            color="#2c3e50",
-            alpha=0.85,
-        )
-
-    line1 = ax_load.plot(T_node, depths, marker="^", markersize=7, linewidth=2.6, color="#8e44ad", label="Tensile Axial Load T(z) [kN]")
-    ax_load.set_xlabel("Tensile Axial Load Along Hollow Pile T(z) [kN]", color="#8e44ad", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_load.tick_params(axis="x", labelcolor="#8e44ad")
-    ax_load.set_ylabel("Depth z [m]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_load.set_ylim(depths[-1], 0.0)
-    ax_load.set_xlim(0.0, max(float(T_node.item(0)) * 1.15, 50.0))
-    ax_load.grid(True, linestyle="--", alpha=0.45)
-
-    ax_disp = ax_load.twiny()
-    line2 = ax_disp.plot(
-        w_total_node * 1000.0, depths, marker="o", markersize=6, linestyle="-.", linewidth=2.4, color="#1f497d", label="Upward Displacement w(z) [mm]"
-    )
-    ax_disp.set_xlabel("Upward Displacement Along Hollow Pile w(z) [mm]", color="#1f497d", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_disp.tick_params(axis="x", labelcolor="#1f497d")
-    ax_disp.set_xlim(0.0, max(float(w_total_node.item(0)) * 1000.0 * 1.15, 1.0))
-
-    lines = line1 + line2
-    labels = [l.get_label() for l in lines]
-    ax_load.legend(lines, labels, loc="lower right", frameon=True, facecolor="white", framealpha=0.9, fontsize=9.5)
-    ax_load.set_title(
-        f"Hollow Pile Uplift Transfer & Displacement (T0 = {t0_eval:,.1f} kN | w0 = {w0_tot_eval:.2f} mm)",
-        fontsize=11,
-        fontweight="bold",
-        fontname="Times New Roman",
-        pad=14,
-    )
-    plt.tight_layout()
-    st.pyplot(fig_comb)
-
-    st.markdown("---")
-    st.subheader("4. Direct Shear Curves (τ - Δx) & Current Layer Operating Points")
-    fig_ds, ax_ds = plt.subplots(figsize=(10.5, 5.2))
-    cmap = plt.get_cmap("tab10")
-
-    max_w_plot = max(
-        float(layers_df["Residual Disp w_res (mm)"].max()) * 1.4,
-        float(np.max(w_total_node) * 1000.0 * 1.1),
-        12.0,
-    )
-    w_grid_mm = np.linspace(0.0, max_w_plot, 250)
-
-    for i in range(len(layers_df)):
-        s_type = str(layers_df.at[i, "Soil Type"]).strip()
-        z_top, z_bot = depths[i], depths[i + 1]
-        t_p = float(t_peak_seg.item(i))
-        t_r = float(t_res_seg.item(i))
-        w_p = float(layers_df.at[i, "Peak Disp w_peak (mm)"]) / 1000.0
-        w_r = float(layers_df.at[i, "Residual Disp w_res (mm)"]) / 1000.0
-
-        tau_curve = [calc_shear_stress(wm / 1000.0, t_p, t_r, w_p, w_r).__getitem__(0) for wm in w_grid_mm]
-        line_col = cmap(i % 10)
-        lbl = f"L{i+1}: {s_type} ({z_top:.1f}-{z_bot:.1f}m) | τ_mob={t_mob_seg.item(i):.1f} kPa"
-        ax_ds.plot(w_grid_mm, tau_curve, color=line_col, linewidth=2.0, label=lbl)
-
-        w_op_mm = 0.5 * (float(w_total_node.item(i)) + float(w_total_node.item(i + 1))) * 1000.0
-        t_op = float(t_mob_seg.item(i))
-        ax_ds.scatter([w_op_mm], [t_op], color="red", edgecolor="black", s=65, zorder=6)
-
-    ax_ds.scatter([], [], color="red", edgecolor="black", s=65, label="Current Operating Point (Layer Mid-Depth)")
-    ax_ds.set_xlabel("Interface Shear Displacement Δx [mm]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_ds.set_ylabel("Mobilized Shear Stress τ [kPa]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
-    ax_ds.set_title("Direct Shear Stress-Displacement Curves by Soil Layer", fontsize=11.5, fontweight="bold", fontname="Times New Roman")
-    st.markdown("---")
-    st.subheader("5. Export Full Hollow Tension Engineering Report to Excel (Print-Ready)")
-
-    excel_buffer = io.BytesIO()
-    with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
-        workbook = writer.book
-
-        summary_rows = (
-            ("Analysis Mode", "Hollow Pile - Tension / Uplift (Pure Physics)"),
-            ("Pile Material", pile_mat),
-            ("Elastic Modulus E (kPa)", f"{E:,.0f}"),
-            ("Pile Wall Unit Weight γ_pile (kN/m³)", f"{gamma_pile:.1f}"),
-            ("Outer Diameter D_out (m)", f"{D_out:.3f}"),
-            ("Wall Thickness t_wall (mm)", f"{t_wall_mm:.1f}"),
-            ("Inner Diameter D_in (m)", f"{D_in:.3f}"),
-            ("Annular Wall Area A_wall (m²)", f"{A_wall:.4f}"),
-            ("End Condition", end_mode),
-            ("Soil Plug Height H_plug (m)", f"{H_plug:.2f}"),
-            ("Include Soil Plug Weight?", "Yes" if include_plug_weight else "No"),
-            ("Pile Wall Self-Weight W_wall (kN)", f"{w_wall_tot:,.1f}"),
-            ("Effective Plug Weight W_plug (kN)", f"{w_plug_tot:,.1f}"),
-            ("Active Plug Behavior", plug_status_eval),
-            ("Evaluation Uplift Load T0 (kN)", f"{t0_eval:,.1f}"),
-            ("Total Head Uplift w0 (mm)", f"{w0_tot_eval:.2f}"),
-            ("Peak Uplift Capacity T_ult (kN)", f"{peak_uplift_capacity:,.1f}"),
-        )
-        summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
-        summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
-
-        export_layers_df = pd.DataFrame({
-            "Layer": range(1, len(layers_df) + 1),
-            "Soil Type": layers_df["Soil Type"],
-            "Depth (m)": [f"{depths[i]:.1f} - {depths[i+1]:.1f}" for i in range(len(layers_df))],
-            "Upward Disp (mm)": w_total_node[:-1] * 1000.0,
-            "Elastic Elong. (mm)": dw_elastic_seg * 1000.0,
-            "Wall Weight dW_wall (kN)": W_wall_seg,
-            "Eff. Plug Weight dW_plug (kN)": W_plug_seg,
-            "Mobilized Shear (kPa)": t_mob_seg,
-            "Outer Friction (kN)": F_out_seg,
-            "Tensile Load at Top (kN)": T_node[:-1],
-            "Wall Stress (MPa)": (T_node[:-1] / A_wall) / 1000.0,
-            "State": state_seg,
-        })
-        export_layers_df.to_excel(writer, sheet_name="Summary & Results", startrow=22, index=False)
-
-        ws_res = writer.sheets["Summary & Results"]
-        prof_fmt = workbook.add_format({"bold": True, "font_size": 16, "font_color": "#2e86c1", "font_name": "Times New Roman"})
-        title_fmt = workbook.add_format({"bold": True, "font_size": 13, "font_color": "#1f497d", "font_name": "Times New Roman"})
-
-        ws_res.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_res.write(1, 0, "Hollow Pile (Tension / Uplift) Geomechanical Report", title_fmt)
-        ws_res.set_column("A:B", 32)
-        ws_res.set_column("C:L", 16)
-        ws_res.set_landscape()
-        ws_res.fit_to_pages(1, 0)
-
-        layers_df.to_excel(writer, sheet_name="Soil Input Data", startrow=2, index=False)
-        ws_in = writer.sheets["Soil Input Data"]
-        ws_in.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_in.write(1, 0, "Input Soil Profile & Pressuremeter Parameters", title_fmt)
-        ws_in.set_column("A:G", 22)
-
-        curve_df = pd.DataFrame({
-            "Uplift Load T0 (kN)": T0_list,
-            "Total Head Uplift w0 (mm)": w0_tot_list,
-            "Elastic Elongation (mm)": w0_el_list,
-            "Outer Shaft/Toe Slip (mm)": w0_fr_list,
-            "Cumulative Outer Friction (kN)": cum_fric_list,
-        })
-        curve_df.to_excel(writer, sheet_name="Uplift Load-Disp Curve", startrow=2, index=False)
-        ws_curve = writer.sheets["Uplift Load-Disp Curve"]
-        ws_curve.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_curve.write(1, 0, "Calculated Hollow Pile Uplift Load-Displacement Curve", title_fmt)
-        ws_curve.set_column("A:E", 24)
-
-        if "sim_ht10_df" in st.session_state:
-            st.session_state["sim_ht10_df"].to_excel(writer, sheet_name="10-Step Uplift Sim", startrow=2, index=False)
-            ws_sim = writer.sheets["10-Step Uplift Sim"]
-            ws_sim.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-            ws_sim.write(1, 0, "10-Increment Simulated Hollow Pile Uplift Test", title_fmt)
-            ws_sim.set_column("A:G", 20)
-
-        if "sim_ht10_profiles" in st.session_state and len(st.session_state["sim_ht10_profiles"]) > 0:
-            prof_rows = []
-            for prof in st.session_state["sim_ht10_profiles"]:
-                for z_val, w_val, sig_val, t_val in zip(prof["depths"], prof["w_mm"], prof["sigma_wall_kPa"], prof["T_kN"]):
-                    prof_rows.append({
-                        "Step": prof["step"],
-                        "Head Uplift T0 (kN)": round(prof["T0"], 1),
-                        "Depth z (m)": round(float(z_val), 2),
-                        "Upward Disp w(z) (mm)": round(float(w_val), 3),
-                        "Wall Tensile Stress σ_wall(z) (kPa)": round(float(sig_val), 1),
-                        "Tensile Load T(z) (kN)": round(float(t_val), 1),
-                    })
-            pd.DataFrame(prof_rows).to_excel(writer, sheet_name="10-Step Depth Profiles", startrow=2, index=False)
-            ws_p10 = writer.sheets["10-Step Depth Profiles"]
-            ws_p10.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-            ws_p10.write(1, 0, "Depth Profiles Across Pre-Failure Uplift Steps", title_fmt)
-            ws_p10.set_column("A:F", 22)
-
-        ws_charts = workbook.add_worksheet("Engineering Charts")
-        ws_charts.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_charts.write(1, 0, "Hollow Tension Pile Graphical Output (Spaced Layout)", title_fmt)
-        ws_charts.set_landscape()
-        ws_charts.fit_to_pages(1, 5)
-
-        chart_list = [
-            (fig_soil, "A4", 0.62),
-            (fig_ls, "J4", 0.62),
-            (fig_comb, "A30", 0.62),
-            (fig_ds, "A56", 0.62),
-        ]
-        if fig_10_for_excel is not None:
-            chart_list.append((fig_10_for_excel, "A82", 0.62))
-        if fig_10w_for_excel is not None:
-            chart_list.append((fig_10w_for_excel, "A108", 0.62))
-        if fig_10s_for_excel is not None:
-            chart_list.append((fig_10s_for_excel, "J108", 0.62))
-
-        for idx_c, (fig_obj, cell_pos, scale_val) in enumerate(chart_list):
-            img_buf = io.BytesIO()
-            fig_obj.savefig(img_buf, format="png", dpi=180, bbox_inches="tight")
-            img_buf.seek(0)
-            ws_charts.insert_image(
-                cell_pos,
-                f"chart_ht_{idx_c}.png",
-                {
-                    "image_data": img_buf,
-                    "x_scale": scale_val,
-                    "y_scale": scale_val,
-                },
-            )
-
-    st.download_button(
-        label="Download Full Hollow Tension Excel Report (.xlsx)",
-        data=excel_buffer.getvalue(),
-        file_name=f"Hollow_Tension_Pile_D{D_out}_t{t_wall_mm:.0f}mm.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
-
+        env_pts = [(t, w) for t, w in zip(T0_list, w0_tot_list) if not (t == 0 and w > 0) and not (w == 0 and t > 0) and w <= 150.0]
+        fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.2))
+        ax_10.plot([x[0] for x in env_pts], [x[1] for x in env_pts], color="#7f8c8d", linestyle="--", linewidth=1.8, label="Theoretical Model Envelope (Continuous)")
+        ax_10.plot(
+            sim_ht10_df["Achieved Uplift T0 (kN)"],
