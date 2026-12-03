@@ -128,33 +128,6 @@ with col2:
     )
 
 
-with col2:
-    st.markdown(
-        """
-        <div class="module-card">
-            <div class="module-title">3. Hollow Pile — Compression</div>
-            <div class="module-desc">
-                Open-ended and closed-ended pipe piles evaluating internal soil plug stability,
-                plugged vs. unplugged transition, annular wall stress, and 10-step load testing.
-            </div>
-        </div>
-        <div class="module-card">
-            <div class="module-title">4. Hollow Pile — Tension &amp; Soil Plug</div>
-            <div class="module-desc">
-                Uplift capacity of open-ended tubular piles evaluating internal plug lifting vs. slippage,
-                wall self-weight, and depth stress distributions.
-            </div>
-        </div>
-        <div class="module-card">
-            <div class="module-title">5. Hollow Pile — Partial Toe Constriction</div>
-            <div class="module-desc">
-                Open-ended piles fitted with a partial toe closure plate or diaphragm, modeling variable aperture
-                ratios, plugging thresholds, and nonlinear base bearing.
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
 
 st.markdown("---")
 
