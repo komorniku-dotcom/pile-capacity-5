@@ -1065,7 +1065,7 @@ if len(layers_df) > 0:
             "Cumulative Friction (kN)": cum_fric_list,
         })
         curve_df.to_excel(writer, sheet_name="Load-Settlement Curve", startrow=2, index=False)
-        ws_curve = writer.sheets["Load-Settlement Curve")
+        ws_curve = writer.sheets["Load-Settlement Curve"]
         ws_curve.write(0, 0, "Prof. Uri Komornik", prof_fmt)
         ws_curve.write(1, 0, "Calculated Load-Settlement Curve Points", title_fmt)
         ws_curve.set_column("A:F", 24)
