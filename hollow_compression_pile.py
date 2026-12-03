@@ -923,7 +923,7 @@ if len(layers_df) > 0:
         st.dataframe(sim_h10_df, use_container_width=True, hide_index=True)
 
         fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.2))
-        ax_10.plot(P0_list, w0_tot_list, color="#7f8c8d", linestyle="--", linewidth=1.8, label="Theoretical Model Envelope (Continuous)")
+        ax_10.plot(P0_list[:-1], w0_tot_list[:-1], color="#7f8c8d", linestyle="--", linewidth=1.8, label="Theoretical Model Envelope (Continuous)")
         ax_10.plot(
             sim_h10_df["Achieved Load P0 (kN)"],
             sim_h10_df["Head Settlement w0 (mm)"],
@@ -944,6 +944,8 @@ if len(layers_df) > 0:
                 label="Field Load Test (Measured)",
             )
         max_y_10 = max(float(sim_h10_df["Head Settlement w0 (mm)"].max()) * 1.15, 60.0)
+        ax_10.set_ylim(max_y_10, 0)
+
         ax_10.set_ylim(max_y_10, 0)
         ax_10.set_xlim(0, max(float(sim_h10_df["Achieved Load P0 (kN)"].max()) * 1.15, 200.0))
         ax_10.set_xlabel("Pile Head Load P0 (kN)", fontsize=11, fontweight="bold", fontname="Times New Roman")
