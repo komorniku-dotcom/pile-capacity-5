@@ -34,9 +34,10 @@ pages = {
         st.Page("hollow_compression_pile.py", title="3. Hollow Pile - Compression"),
         st.Page("hollow_tension_pile.py", title="4. Hollow Pile - Tension & Plug"),
         st.Page("hollow_constricted_compression.py", title="5. Hollow Pile - Partial Constriction"),
+        st.Page("hollow_mid_plug_compression.py", title="6. Hollow Pile - Mid-Depth Plug & Clay Intrusion"),
     ],
     "Special Soil Conditions": [
-        st.Page("swelling_clay_pile.py", title="6. Pile in Swelling Clays"),
+        st.Page("swelling_clay_pile.py", title="7. Pile in Swelling Clays"),
     ],
 }
 
