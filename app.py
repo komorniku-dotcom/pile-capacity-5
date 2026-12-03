@@ -828,8 +828,9 @@ if len(layers_df) > 0:
         sim_10_df = st.session_state["sim_10_df"]
         st.dataframe(sim_10_df, use_container_width=True, hide_index=True)
 
-        fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.2))
-        ax_10.plot(P0_list, w0_tot_list, color="#7f8c8d", linestyle="--", linewidth=1.8, label="Theoretical Model Envelope (Continuous)")
+                fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.2))
+        env_pts = [(p, w) for p, w in zip(P0_list, w0_tot_list) if not (p == 0 and w > 0) and not (w == 0 and p > 0)]
+        ax_10.plot([x[0] for x in env_pts], [x[1] for x in env_pts], color="#7f8c8d", linestyle="--", linewidth=1.8, label="Theoretical Model Envelope (Continuous)")
         ax_10.plot(
             sim_10_df["Achieved Load P0 (kN)"],
             sim_10_df["Head Settlement w0 (mm)"],
@@ -849,16 +850,18 @@ if len(layers_df) > 0:
                 markersize=7,
                 label="Field Load Test (Measured)",
             )
-        ax_10.set_ylim(60, 0)
+        max_y_10 = max(float(sim_10_df["Head Settlement w0 (mm)"].max()) * 1.12, 60.0)
+        ax_10.set_ylim(max_y_10, 0)
         ax_10.set_xlim(0, max(float(sim_10_df["Achieved Load P0 (kN)"].max()) * 1.15, 200.0))
         ax_10.set_xlabel("Pile Head Load P0 (kN)", fontsize=11, fontweight="bold", fontname="Times New Roman")
         ax_10.set_ylabel("Pile Head Settlement w0 (mm)", fontsize=11, fontweight="bold", fontname="Times New Roman")
         ax_10.set_title("10-Step Simulated Load Test vs. Field Data", fontsize=12.5, fontweight="bold", fontname="Times New Roman")
         ax_10.grid(True, linestyle="--", alpha=0.5)
-        ax_10.legend(fontsize=9.5, loc="upper left", frameon=True)
+        ax_10.legend(fontsize=9.5, loc="lower left", frameon=True)
         plt.tight_layout()
         st.pyplot(fig_10)
         fig_10_for_excel = fig_10
+
 
         st.markdown("#### Depth Profiles Across All 10 Load Steps (Including Pile Toe / Base)")
         col_10w, col_10s = st.columns(2)
