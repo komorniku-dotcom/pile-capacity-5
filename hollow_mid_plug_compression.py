@@ -992,12 +992,9 @@ if len(mesh_df) > 0:
         st.dataframe(sim_hmp10_df, use_container_width=True, hide_index=True)
 
         fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.0))
-        env_pts = sorted([(p, w) for p, w in zip(P0_list, w0_tot_list) if p > 0 and w > 0], key=lambda x: x[1])
-        clean_p, clean_w = [0.0], [0.0]
-        for pv, wv in env_pts:
-            if wv > clean_w[-1] + 0.05:
-                clean_p.append(pv)
-                clean_w.append(wv)
+        clean_p = [0.0] + list(sim_hmp10_df["Achieved Load P0 (kN)"])
+        clean_w = [0.0] + list(sim_hmp10_df["Head Settlement w0 (mm)"])
+
         ax_10.plot(clean_p, clean_w, color="#7f8c8d", linestyle="--", linewidth=1.8, label="Theoretical Model Envelope")
         ax_10.plot(
             sim_hmp10_df["Achieved Load P0 (kN)"],
