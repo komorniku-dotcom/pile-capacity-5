@@ -772,6 +772,11 @@ layers_df = slice_layers_to_pile_length(full_soil_df, L_pile)
 with st.expander("Optional: Field Load Test Data for Comparison on Graph"):
     field_rows = ((0.0, 0.0), (500.0, 1.4), (1000.0, 3.8), (1500.0, 8.2), (2000.0, 16.5))
     field_test_df = st.data_editor(
+        pd.DataFrame.from_records(field_rows, columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)")),
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+    )
 if len(layers_df) > 0:
     P_threshold_zero_toe = find_max_constricted_load_zero_base(layers_df, E, D_out, t_wall, D_open_toe, plug_mode, H_plug)
     P0_list, w0_tot_list, w0_el_list, w0_fr_list, Pbase_list, cum_fric_list = [], [], [], [], [], []
