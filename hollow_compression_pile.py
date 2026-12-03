@@ -880,12 +880,12 @@ if len(layers_df) > 0:
 
         fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.2))
         env_pts = sorted(
-        [(p, w) for p, w in zip(P0_list, w0_tot_list) if p > 0 and w > 0],
-        key=lambda x: x[1],
-    )
+            [(p, w) for p, w in zip(P0_list, w0_tot_list) if p > 0 and w > 0],
+            key=lambda x: x[1],
+        )
         clean_env_p, clean_env_w = [0.0], [0.0]
         for p_v, w_v in env_pts:
-        if w_v > clean_env_w[-1] + 0.05:
+            if w_v > clean_env_w[-1] + 0.05:
                 clean_env_p.append(p_v)
                 clean_env_w.append(w_v)
         ax_10.plot(clean_env_p, clean_env_w, color="#7f8c8d", linestyle="--", linewidth=1.8, label="Theoretical Model Envelope (Continuous)")
