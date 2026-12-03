@@ -938,3 +938,197 @@ if len(layers_df) > 0:
                 clean_field["Measured Head Load P0 (kN)"],
                 clean_field["Measured Head Settlement w0 (mm)"],
                 "o-",
+        if len(step_profiles) > 0:
+            st.markdown("#### Depth Profiles Across Pre-Failure Load Steps (Including Pile Toe)")
+            col_10w, col_10s = st.columns(2)
+            cmap_steps = plt.get_cmap("viridis", len(step_profiles))
+
+            with col_10w:
+                fig_10w, ax_10w = plt.subplots(figsize=(6.2, 5.2))
+                for idx_p, prof in enumerate(step_profiles):
+                    ax_10w.plot(
+                        prof["w_mm"],
+                        prof["depths"],
+                        marker="o",
+                        markersize=4.5,
+                        linewidth=1.8,
+                        color=cmap_steps(idx_p),
+                        label=f"Step {prof['step']}: P0={prof['P0']:.0f} kN",
+                    )
+                ax_10w.invert_yaxis()
+                ax_10w.set_xlabel("Axial Displacement w(z) [mm]", fontweight="bold", fontname="Times New Roman")
+                ax_10w.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
+                ax_10w.set_title("Displacement Along Hollow Pile & Toe", fontweight="bold", fontname="Times New Roman")
+                ax_10w.grid(True, linestyle="--", alpha=0.5)
+                ax_10w.legend(fontsize=7.5, loc="lower right")
+                plt.tight_layout()
+                st.pyplot(fig_10w)
+                fig_10w_for_excel = fig_10w
+
+            with col_10s:
+                fig_10s, ax_10s = plt.subplots(figsize=(6.2, 5.2))
+                for idx_p, prof in enumerate(step_profiles):
+                    ax_10s.plot(
+                        prof["sigma_wall_kPa"],
+                        prof["depths"],
+                        marker="^",
+                        markersize=4.5,
+                        linewidth=1.8,
+                        color=cmap_steps(idx_p),
+                        label=f"Step {prof['step']}: P0={prof['P0']:.0f} kN",
+                    )
+                ax_10s.invert_yaxis()
+                ax_10s.set_xlabel("Wall Axial Stress σ_wall(z) = P(z)/A_wall [kPa]", fontweight="bold", fontname="Times New Roman")
+                ax_10s.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
+                ax_10s.set_title("Wall Stress Along Hollow Pile & Toe", fontweight="bold", fontname="Times New Roman")
+                ax_10s.grid(True, linestyle="--", alpha=0.5)
+                ax_10s.legend(fontsize=7.5, loc="lower right")
+                plt.tight_layout()
+                st.pyplot(fig_10s)
+                fig_10s_for_excel = fig_10s
+
+    st.subheader("3. Combined Depth Profile: Axial Load & Settlement Along Hollow Pile")
+    fig_comb, ax_load = plt.subplots(figsize=(10.5, 5.2))
+
+    for i in range(len(layers_df)):
+        z_top, z_bot = depths[i], depths[i + 1]
+        s_type = str(layers_df.at[i, "Soil Type"]).strip()
+        bg_col = SOIL_COLORS.get(s_type, "#f2f4f4")
+        ax_load.axhspan(z_top, z_bot, facecolor=bg_col, alpha=0.35)
+        if z_bot - z_top >= 0.35:
+            ax_load.text(
+                max(float(P_node.item(0)) * 0.02, 5.0),
+                0.5 * (z_top + z_bot),
+                f"{s_type} (τ={t_mob_seg.item(i):.1f} kPa | F_in={F_in_seg.item(i):.0f} kN)",
+                va="center",
+                ha="left",
+                fontsize=8,
+                color="#2c3e50",
+                alpha=0.85,
+                fontname="Times New Roman",
+            )
+
+    line1 = ax_load.plot(P_node, depths, marker="s", markersize=7, linewidth=2.6, color="#c0392b", label="Axial Load P(z) [kN]")
+    ax_load.set_xlabel("Axial Load Along Hollow Pile P(z) [kN]", color="#c0392b", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_load.tick_params(axis="x", labelcolor="#c0392b")
+    ax_load.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
+    ax_load.set_ylim(depths[-1], 0.0)
+    ax_load.set_xlim(0.0, max(float(P_node.item(0)) * 1.15, 50.0))
+    ax_load.grid(True, linestyle="--", alpha=0.45)
+
+    ax_disp = ax_load.twiny()
+    line2 = ax_disp.plot(
+        w_total_node * 1000.0, depths, marker="o", markersize=6, linestyle="-.", linewidth=2.4, color="#1f497d", label="Settlement w(z) [mm]"
+    )
+    ax_disp.set_xlabel("Settlement Along Hollow Pile w(z) [mm]", color="#1f497d", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_disp.tick_params(axis="x", labelcolor="#1f497d")
+    ax_disp.set_xlim(0.0, max(float(w_total_node.item(0)) * 1000.0 * 1.15, 1.0))
+
+    lines = line1 + line2
+    labels = [l.get_label() for l in lines]
+    ax_load.legend(lines, labels, loc="lower right", frameon=True, facecolor="white", framealpha=0.9, fontsize=9.5)
+    ax_load.set_title(
+        f"Hollow Pile Load Transfer & Settlement (P0 = {p0_eval:,.1f} kN | P_base = {P_base_eval:,.1f} kN | w0 = {w0_tot_eval:.2f} mm)",
+        fontsize=11,
+        fontweight="bold",
+        fontname="Times New Roman",
+        pad=14,
+    )
+    plt.tight_layout()
+    st.pyplot(fig_comb)
+
+    st.markdown("---")
+    st.subheader("4. Direct Shear Curves (τ - Δx) & Current Layer Operating Points")
+    fig_ds, ax_ds = plt.subplots(figsize=(10.5, 5.2))
+    cmap = plt.get_cmap("tab10")
+
+    max_w_plot = max(
+        float(layers_df["Residual Disp w_res (mm)"].max()) * 1.4,
+        float(np.max(w_total_node) * 1000.0 * 1.1),
+        12.0,
+    )
+    w_grid_mm = np.linspace(0.0, max_w_plot, 250)
+
+    for i in range(len(layers_df)):
+        s_type = str(layers_df.at[i, "Soil Type"]).strip()
+        z_top, z_bot = depths[i], depths[i + 1]
+        t_p = float(t_peak_seg.item(i))
+        t_r = float(t_res_seg.item(i))
+        w_p = float(layers_df.at[i, "Peak Disp w_peak (mm)"]) / 1000.0
+        w_r = float(layers_df.at[i, "Residual Disp w_res (mm)"]) / 1000.0
+
+        tau_curve = [calc_shear_stress(wm / 1000.0, t_p, t_r, w_p, w_r)[0] for wm in w_grid_mm]
+        line_col = cmap(i % 10)
+        lbl = f"L{i+1}: {s_type} ({z_top:.2f}-{z_bot:.2f}m) | τ_mob={t_mob_seg.item(i):.1f} kPa"
+        ax_ds.plot(w_grid_mm, tau_curve, color=line_col, linewidth=2.0, label=lbl)
+
+        w_op_mm = 0.5 * (float(w_total_node.item(i)) + float(w_total_node.item(i + 1))) * 1000.0
+        t_op = float(t_mob_seg.item(i))
+        ax_ds.scatter([w_op_mm], [t_op], color="red", edgecolor="black", s=65, zorder=6)
+
+    ax_ds.scatter([], [], color="red", edgecolor="black", s=65, label="Current Operating Point (Layer Mid-Depth)")
+    ax_ds.set_xlabel("Interface Shear Displacement Δx [mm]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_ds.set_ylabel("Mobilized Shear Stress τ [kPa]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_ds.set_title("Direct Shear Stress-Displacement Curves by Soil Layer", fontsize=11.5, fontweight="bold", fontname="Times New Roman")
+    ax_ds.set_xlim(0.0, max_w_plot)
+    ax_ds.set_ylim(bottom=0.0)
+    ax_ds.grid(True, linestyle="--", alpha=0.45)
+    ax_ds.legend(bbox_to_anchor=(1.02, 1.0), loc="upper left", fontsize=8.5, frameon=True)
+    plt.tight_layout()
+    st.pyplot(fig_ds)
+
+    st.markdown("---")
+    st.subheader("5. Export Full Hollow Pile Engineering Report to Excel (Print-Ready)")
+
+    excel_buffer = io.BytesIO()
+    with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
+        workbook = writer.book
+
+        summary_rows = (
+            ("Analysis Mode", "Hollow Pile - Compression (Pure Physics)"),
+            ("Pile Material", pile_mat),
+            ("Elastic Modulus E (kPa)", f"{E:,.0f}"),
+            ("Outer Diameter D_out (m)", f"{D_out:.3f}"),
+            ("Wall Thickness t_wall (mm)", f"{t_wall_mm:.1f}"),
+            ("Inner Diameter D_in (m)", f"{D_in:.3f}"),
+            ("Annular Wall Area A_wall (m²)", f"{A_wall:.4f}"),
+            ("Operator-Set Pile Length L (m)", f"{L_pile:.2f}"),
+            ("End & Plug Condition", end_mode),
+            ("Internal Soil Plug Height H_plug (m)", f"{H_plug:.2f}"),
+            ("Active Plug Behavior", plug_status_eval),
+            ("Evaluation Head Load P0 (kN)", f"{p0_eval:,.1f}"),
+            ("Mobilized Base Load P_base (kN)", f"{P_base_eval:,.1f}"),
+            ("Total Head Settlement w0 (mm)", f"{w0_tot_eval:.2f}"),
+            ("Ultimate Capacity P_ult (kN)", f"{peak_capacity:,.1f}"),
+        )
+        summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
+        summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
+
+        export_layers_df = pd.DataFrame({
+            "Layer": range(1, len(layers_df) + 1),
+            "Soil Type": layers_df["Soil Type"],
+            "Depth (m)": [f"{depths[i]:.2f} - {depths[i+1]:.2f}" for i in range(len(layers_df))],
+            "Displacement (mm)": w_total_node[:-1] * 1000.0,
+            "Elastic Shortening (mm)": dw_elastic_seg * 1000.0,
+            "Mobilized Shear (kPa)": t_mob_seg,
+            "Outer Friction (kN)": F_out_seg,
+            "Inner Plug Friction (kN)": F_in_seg,
+            "Axial Load at Top (kN)": P_node[:-1],
+            "Wall Stress (MPa)": (P_node[:-1] / A_wall) / 1000.0,
+            "State": state_seg,
+        })
+        export_layers_df.to_excel(writer, sheet_name="Summary & Results", startrow=20, index=False)
+
+        ws_res = writer.sheets["Summary & Results"]
+        prof_fmt = workbook.add_format({"bold": True, "font_size": 16, "font_color": "#2e86c1", "font_name": "Times New Roman"})
+        title_fmt = workbook.add_format({"bold": True, "font_size": 13, "font_color": "#1f497d", "font_name": "Times New Roman"})
+
+        ws_res.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+        ws_res.write(1, 0, "Hollow Pile (Compression) Geomechanical Report", title_fmt)
+        ws_res.set_column("A:B", 30)
+        ws_res.set_column("C:L", 16)
+        ws_res.set_landscape()
+        ws_res.fit_to_pages(1, 0)
+
+        full_soil_df.to_excel(writer, sheet_name="Soil Input Data", startrow=2, index=False)
+        ws_in = writer.sheets["Soil Input Data"]
