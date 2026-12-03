@@ -82,7 +82,14 @@ with col1:
             </div>
         </div>
         <div class="module-card">
-            <div class="module-title">6. Pile in Swelling Clays</div>
+            <div class="module-title">6. Hollow Pile — Mid-Depth Plug &amp; Clay Intrusion</div>
+            <div class="module-desc">
+                Long pipe piles extended to depth L for lateral resistance with an internal plug diaphragm at z<sub>plug</sub> &le; L,
+                accounting for soft clay intrusion above the plug (inner + outer friction) and lower skirt load transfer.
+            </div>
+        </div>
+        <div class="module-card">
+            <div class="module-title">7. Pile in Swelling Clays</div>
             <div class="module-desc">
                 Soil-structure interaction in expansive clay strata, active zone heave uplift forces,
                 anchorage zone resistance, and net axial force / displacement profiles along depth.
@@ -91,6 +98,35 @@ with col1:
         """,
         unsafe_allow_html=True,
     )
+
+with col2:
+    st.markdown(
+        """
+        <div class="module-card">
+            <div class="module-title">3. Hollow Pile — Compression</div>
+            <div class="module-desc">
+                Open-ended and closed-ended pipe piles evaluating internal soil plug stability,
+                plugged vs. unplugged transition, annular wall stress, and 10-step load testing.
+            </div>
+        </div>
+        <div class="module-card">
+            <div class="module-title">4. Hollow Pile — Tension &amp; Soil Plug</div>
+            <div class="module-desc">
+                Uplift capacity of open-ended tubular piles evaluating internal plug lifting vs. slippage,
+                wall self-weight, and depth stress distributions.
+            </div>
+        </div>
+        <div class="module-card">
+            <div class="module-title">5. Hollow Pile — Partial Toe Constriction</div>
+            <div class="module-desc">
+                Open-ended piles fitted with a partial toe closure plate or driving shoe, modeling variable aperture
+                ratios, plugging thresholds, and nonlinear base bearing.
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
 
 with col2:
     st.markdown(
