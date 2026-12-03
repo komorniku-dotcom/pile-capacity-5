@@ -839,16 +839,9 @@ if len(mesh_df) > 0:
     P_thresh_plug = find_max_mid_plug_load_zero_plug_disp(
         mesh_df, E, D_out, t_wall, D_open_plug, z_plug, clay_intrusion, H_clay_up
     )
-    P0_list, w0_tot_list, w0_el_list, w0_fr_list = [], [], [], []
-    for p_v in (np.linspace(0.0, min(P_thresh_plug, P_max_user), 35) if P_thresh_plug > 0 else []):
-        rp = run_mid_plug_partial(mesh_df, E, D_out, t_wall, D_open_plug, z_plug, clay_intrusion, H_clay_up, lower_sand_plug, p_v)
-        P0_list.append(float(rp[4].item(0)))
-        w0_tot_list.append(float(rp[1].item(0) * 1000.0))
-        w0_el_list.append(float(rp[2].item(0) * 1000.0))
-        w0_fr_list.append(float(rp[3].item(0) * 1000.0))
-
-    peak_cap = max(P0_list) if len(P0_list) > 0 else 0.0
-    for wp in np.linspace(0.0001, 0.08, 200):
+        P0_list, w0_tot_list, w0_el_list, w0_fr_list = [0.0], [0.0], [0.0], [0.0]
+        peak_cap = 0.0
+        for wp in np.linspace(0.0001, 0.08, 200):
         rb = run_mid_plug_from_plug_disp(
             mesh_df, E, D_out, t_wall, D_open_plug, z_plug, clay_intrusion, H_clay_up, lower_sand_plug, wp, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
         )
