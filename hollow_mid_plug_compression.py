@@ -895,44 +895,44 @@ if len(mesh_df) > 0:
         )
 
         with c_comb:
-        fig_c, ax_l = plt.subplots(figsize=(6.8, 5.4))
-        for i in range(len(mesh_df)):
-            zt_i, zb_i = depths[i], depths[i + 1]
-            st_i = str(mesh_df.at[i, "Soil Type"]).strip()
-            ax_l.axhspan(zt_i, zb_i, facecolor=SOIL_COLORS.get(st_i, "#f2f4f4"), alpha=0.32)
-
-        ax_l.axhline(z_plug, color="#1f618d", linestyle=":", linewidth=1.8, label=f"Mid-Plug z_plug={z_plug:.1f}m")
-        if clay_intrusion and H_clay_up > 0 and D_open_eff > 1e-4:
-            z_ct = max(z_plug - H_clay_up, 0.0)
-            ax_l.axhspan(z_ct, z_plug, facecolor="#d98880", alpha=0.22, label=f"Clay Intrusion ({z_ct:.1f}-{z_plug:.1f}m)")
-
-        l1 = ax_l.plot(P_n, depths, marker="s", markersize=6.5, linewidth=2.4, color="#c0392b", label="Axial Load P(z) [kN]")
-        ax_l.set_xlabel("Axial Load P(z) [kN]", color="#c0392b", fontweight="bold", fontname="Times New Roman")
-        ax_l.tick_params(axis="x", labelcolor="#c0392b")
-        ax_l.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
-        ax_l.set_ylim(depths[-1], 0.0)
-        ax_l.set_xlim(0.0, max(float(P_n.item(0)) * 1.15, 50.0))
-        ax_l.grid(True, linestyle="--", alpha=0.45)
-
-        ax_d = ax_l.twiny()
-        l2 = ax_d.plot(
-            w_tot_n * 1000.0, depths, marker="o", markersize=5.5, linestyle="-.", linewidth=2.2, color="#1f497d", label="Settlement w(z) [mm]"
-        )
-        ax_d.set_xlabel("Settlement w(z) [mm]", color="#1f497d", fontweight="bold", fontname="Times New Roman")
-        ax_d.tick_params(axis="x", labelcolor="#1f497d")
-        ax_d.set_xlim(0.0, max(float(w_tot_n.item(0)) * 1000.0 * 1.15, 1.0))
-
-        lines_c = l1 + l2
-        ax_l.legend(lines_c, [ln.get_label() for ln in lines_c], loc="lower right", frameon=True, facecolor="white", framealpha=0.9, fontsize=8.5)
-        ax_l.set_title(
-            f"Mid-Plug Load Transfer & Settlement (P0={p0_ev:,.0f} kN | w0={w0_ev:.2f} mm)",
-            fontsize=10.2,
-            fontweight="bold",
-            fontname="Times New Roman",
-            pad=12,
-        )
-        plt.tight_layout()
-        st.pyplot(fig_c)
+            fig_c, ax_l = plt.subplots(figsize=(6.8, 5.4))
+            for i in range(len(mesh_df)):
+                zt_i, zb_i = depths[i], depths[i + 1]
+                st_i = str(mesh_df.at[i, "Soil Type"]).strip()
+                ax_l.axhspan(zt_i, zb_i, facecolor=SOIL_COLORS.get(st_i, "#f2f4f4"), alpha=0.32)
+    
+            ax_l.axhline(z_plug, color="#1f618d", linestyle=":", linewidth=1.8, label=f"Mid-Plug z_plug={z_plug:.1f}m")
+            if clay_intrusion and H_clay_up > 0 and D_open_eff > 1e-4:
+                z_ct = max(z_plug - H_clay_up, 0.0)
+                ax_l.axhspan(z_ct, z_plug, facecolor="#d98880", alpha=0.22, label=f"Clay Intrusion ({z_ct:.1f}-{z_plug:.1f}m)")
+    
+            l1 = ax_l.plot(P_n, depths, marker="s", markersize=6.5, linewidth=2.4, color="#c0392b", label="Axial Load P(z) [kN]")
+            ax_l.set_xlabel("Axial Load P(z) [kN]", color="#c0392b", fontweight="bold", fontname="Times New Roman")
+            ax_l.tick_params(axis="x", labelcolor="#c0392b")
+            ax_l.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
+            ax_l.set_ylim(depths[-1], 0.0)
+            ax_l.set_xlim(0.0, max(float(P_n.item(0)) * 1.15, 50.0))
+            ax_l.grid(True, linestyle="--", alpha=0.45)
+    
+            ax_d = ax_l.twiny()
+            l2 = ax_d.plot(
+                w_tot_n * 1000.0, depths, marker="o", markersize=5.5, linestyle="-.", linewidth=2.2, color="#1f497d", label="Settlement w(z) [mm]"
+            )
+            ax_d.set_xlabel("Settlement w(z) [mm]", color="#1f497d", fontweight="bold", fontname="Times New Roman")
+            ax_d.tick_params(axis="x", labelcolor="#1f497d")
+            ax_d.set_xlim(0.0, max(float(w_tot_n.item(0)) * 1000.0 * 1.15, 1.0))
+    
+            lines_c = l1 + l2
+            ax_l.legend(lines_c, [ln.get_label() for ln in lines_c], loc="lower right", frameon=True, facecolor="white", framealpha=0.9, fontsize=8.5)
+            ax_l.set_title(
+                f"Mid-Plug Load Transfer & Settlement (P0={p0_ev:,.0f} kN | w0={w0_ev:.2f} mm)",
+                fontsize=10.2,
+                fontweight="bold",
+                fontname="Times New Roman",
+                pad=12,
+            )
+            plt.tight_layout()
+            st.pyplot(fig_c)
 
 
     st.markdown("---")
