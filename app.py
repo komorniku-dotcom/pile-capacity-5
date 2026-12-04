@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
-from interface_lab_library import MATERIAL_PROPS, build_layered_profile_df, get_interface_params
+from interface_lab_library import MATERIAL_PROPS, SOIL_COLORS, build_layered_profile_df, get_interface_params
 
 st.set_page_config(page_title="Pile Geomechanical Model - Solid Compression", layout="wide")
 
@@ -40,18 +40,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.markdown("---")
-
-SOIL_COLORS = {
-    "Fill": "#d5d8dc",
-    "Silt": "#d4efdf",
-    "Marl": "#fcf3cf",
-    "Loose Sand": "#f9e79f",
-    "Dense Sand": "#f5b041",
-    "Clay": "#d98880",
-    "Kurkar": "#d7bde2",
-    "Rock": "#aeb6bf",
-}
-
 
 def calc_shear_stress(w, t_peak, t_res, w_p, w_r):
     if w <= 1e-9 or t_peak <= 0:
@@ -429,14 +417,26 @@ def plot_pile_soil_cross_section(full_soil_df, pile_length_m, D, P_node, t_mob_s
     return fig
 
 
-def sync_depths_and_thickness(df):
+def sync_depths_and_thickness(df, prev_df=None, pile_mat="Concrete"):
     df = df.copy().reset_index(drop=True)
     if len(df) == 0:
         return df
     th = pd.to_numeric(df["Layer Thickness (m)"], errors="coerce").fillna(1.0).clip(lower=0.05)
     df["Layer Thickness (m)"] = th.round(3)
     df["Bottom Depth (m)"] = th.cumsum().round(3)
+
+    if prev_df is not None and len(prev_df) > 0:
+        for i in range(min(len(df), len(prev_df))):
+            new_soil = str(df.at[i, "Soil Type"]).strip()
+            old_soil = str(prev_df.at[i, "Soil Type"]).strip()
+            if new_soil != old_soil:
+                dp, wp, dr, wr = get_interface_params(pile_mat, new_soil)
+                df.at[i, "Peak Friction δ_peak (°)"] = dp
+                df.at[i, "Peak Disp w_peak (mm)"] = wp
+                df.at[i, "Residual Friction δ_res (°)"] = dr
+                df.at[i, "Residual Disp w_res (mm)"] = wr
     return df
+
 
 st.sidebar.header("1. Pile Properties & Soil Preset")
 pile_mat = st.sidebar.selectbox("Pile Material", tuple(MATERIAL_PROPS.keys()))
@@ -447,8 +447,20 @@ L_pile = st.sidebar.number_input("Pile Length L (m)", min_value=1.0, max_value=1
 
 soil_preset = st.sidebar.selectbox(
     "Soil Profile Preset",
-    ("Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)", "Dense Sand", "Loose Sand", "Clay", "Marl", "Silt"),
+    (
+        "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)",
+        "Soil Over Rock Socket (Clay, Marl, Chalk, Limestone)",
+        "Dense Sand",
+        "Loose Sand",
+        "Clay",
+        "Marl",
+        "Silt",
+        "Chalk",
+        "Soft Limestone",
+        "Hard Limestone / Dolomite",
+    ),
 )
+
 
 preset_key = f"{pile_mat}_{soil_preset}"
 if "sc_layers_df" not in st.session_state or st.session_state.get("sc_preset_key") != preset_key:
@@ -539,7 +551,7 @@ if len(edited_df) > 0:
     cleaned_edit["Peak Disp w_peak (mm)"] = pd.to_numeric(cleaned_edit["Peak Disp w_peak (mm)"], errors="coerce").fillna(3.0)
     cleaned_edit["Residual Friction δ_res (°)"] = pd.to_numeric(cleaned_edit["Residual Friction δ_res (°)"], errors="coerce").fillna(25.0)
     cleaned_edit["Residual Disp w_res (mm)"] = pd.to_numeric(cleaned_edit["Residual Disp w_res (mm)"], errors="coerce").fillna(8.0)
-    synced_df = sync_depths_and_thickness(cleaned_edit)
+        synced_df = sync_depths_and_thickness(cleaned_edit, st.session_state["sc_layers_df"], pile_mat)
     if not synced_df.equals(st.session_state["sc_layers_df"]):
         st.session_state["sc_layers_df"] = synced_df
         st.rerun()
