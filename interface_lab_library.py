@@ -1,10 +1,10 @@
 import numpy as np
 import pandas as pd
 
-# ==============================================================================
-# CENTRAL INTERFACE DIRECT SHEAR LIBRARY (PRELIMINARY LITERATURE DEFAULTS)
+# =========================================================================
+# CENTRAL INTERFACE DIRECT SHEAR LIBRARY (SOILS & ROCKS)
 # Anchored to sigma_n = 100 kPa direct shear curves: delta = arctan(tau / sigma_n)
-# ==============================================================================
+# =========================================================================
 
 SOIL_COLORS = {
     "Fill": "#d5d8dc",
@@ -14,7 +14,10 @@ SOIL_COLORS = {
     "Dense Sand": "#f5b041",
     "Clay": "#d98880",
     "Kurkar": "#d7bde2",
-    "Rock": "#aeb6bf",
+    "Chalk": "#ebdef0",
+    "Soft Limestone": "#d6eaf8",
+    "Hard Limestone / Dolomite": "#aeb6bf",
+    "Weathered Basalt": "#85929e",
 }
 
 MATERIAL_PROPS = {
@@ -35,7 +38,10 @@ INTERFACE_SHEAR_DB = {
         "Silt": (27.5, 4.0, 23.5, 10.0),
         "Fill": (25.0, 4.0, 24.0, 9.0),
         "Kurkar": (39.0, 2.0, 33.0, 10.0),
-        "Rock": (42.0, 1.5, 36.0, 8.0),
+        "Chalk": (35.0, 1.5, 27.0, 6.0),
+        "Soft Limestone": (39.5, 1.2, 32.0, 5.0),
+        "Hard Limestone / Dolomite": (44.0, 0.8, 36.0, 4.0),
+        "Weathered Basalt": (41.0, 1.0, 34.0, 4.5),
     },
     "Rough Steel": {
         "Dense Sand": (31.8, 2.5, 27.5, 12.0),
@@ -45,7 +51,10 @@ INTERFACE_SHEAR_DB = {
         "Silt": (22.0, 4.0, 18.5, 10.0),
         "Fill": (20.5, 4.0, 19.0, 9.0),
         "Kurkar": (33.0, 2.0, 28.5, 10.0),
-        "Rock": (35.0, 1.5, 30.0, 8.0),
+        "Chalk": (28.5, 1.5, 22.5, 6.0),
+        "Soft Limestone": (32.0, 1.2, 26.5, 5.0),
+        "Hard Limestone / Dolomite": (35.5, 0.8, 29.0, 4.0),
+        "Weathered Basalt": (33.5, 1.0, 27.5, 4.5),
     },
     "Smooth Steel": {
         "Dense Sand": (23.7, 1.5, 21.8, 12.0),
@@ -55,7 +64,10 @@ INTERFACE_SHEAR_DB = {
         "Silt": (18.5, 2.5, 16.5, 10.0),
         "Fill": (17.5, 3.0, 16.5, 9.0),
         "Kurkar": (25.0, 1.5, 22.5, 10.0),
-        "Rock": (27.0, 1.2, 24.0, 8.0),
+        "Chalk": (22.0, 1.2, 18.5, 6.0),
+        "Soft Limestone": (24.5, 1.0, 21.0, 5.0),
+        "Hard Limestone / Dolomite": (27.0, 0.8, 23.0, 4.0),
+        "Weathered Basalt": (25.5, 1.0, 21.5, 4.5),
     },
     "Wood": {
         "Dense Sand": (34.2, 3.0, 29.2, 12.0),
@@ -65,7 +77,10 @@ INTERFACE_SHEAR_DB = {
         "Silt": (25.0, 4.2, 21.5, 10.0),
         "Fill": (23.0, 4.5, 21.5, 9.0),
         "Kurkar": (35.5, 2.5, 30.5, 10.0),
-        "Rock": (37.5, 2.0, 32.0, 8.0),
+        "Chalk": (31.0, 1.8, 24.5, 6.0),
+        "Soft Limestone": (34.5, 1.5, 28.0, 5.0),
+        "Hard Limestone / Dolomite": (38.0, 1.0, 31.0, 4.0),
+        "Weathered Basalt": (36.0, 1.2, 29.5, 4.5),
     },
     "HDPE Plastic": {
         "Dense Sand": (18.8, 1.5, 17.2, 12.0),
@@ -75,7 +90,10 @@ INTERFACE_SHEAR_DB = {
         "Silt": (15.0, 2.5, 13.5, 10.0),
         "Fill": (14.0, 3.0, 13.0, 9.0),
         "Kurkar": (20.0, 1.5, 18.0, 10.0),
-        "Rock": (22.0, 1.2, 19.5, 8.0),
+        "Chalk": (18.0, 1.2, 15.0, 6.0),
+        "Soft Limestone": (20.0, 1.0, 17.0, 5.0),
+        "Hard Limestone / Dolomite": (22.5, 0.8, 19.0, 4.0),
+        "Weathered Basalt": (21.0, 1.0, 17.5, 4.5),
     },
 }
 
@@ -115,12 +133,29 @@ def build_layered_profile_df(preset_name, material_name):
             rows.append((th, z_bot, s_type, sig_h, dp, wp, dr, wr))
         return pd.DataFrame.from_records(rows, columns=cols)
 
+    if preset_name == "Soil Over Rock Socket (Clay, Marl, Chalk, Limestone)":
+        stratigraphy = (
+            (1.5, 1.5, "Fill", 45.0),
+            (2.0, 3.5, "Clay", 75.0),
+            (2.0, 5.5, "Marl", 110.0),
+            (2.0, 7.5, "Chalk", 250.0),
+            (2.5, 10.0, "Soft Limestone", 450.0),
+        )
+        rows = []
+        for th, z_bot, s_type, sig_h in stratigraphy:
+            dp, wp, dr, wr = get_interface_params(material_name, s_type)
+            rows.append((th, z_bot, s_type, sig_h, dp, wp, dr, wr))
+        return pd.DataFrame.from_records(rows, columns=cols)
+
     stress_map = {
         "Dense Sand": (80.0, 10.0),
         "Loose Sand": (50.0, 5.0),
         "Marl": (75.0, 8.0),
         "Silt": (55.0, 6.0),
         "Clay": (60.0, 5.0),
+        "Chalk": (200.0, 25.0),
+        "Soft Limestone": (350.0, 40.0),
+        "Hard Limestone / Dolomite": (600.0, 60.0),
     }
     s0, ds = stress_map.get(preset_name, (80.0, 10.0))
     dp, wp, dr, wr = get_interface_params(material_name, preset_name)
