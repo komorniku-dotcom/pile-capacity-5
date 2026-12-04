@@ -49,9 +49,11 @@ SOIL_COLORS = {
     "Silt": "#d4efdf",
     "Dense Sand (Anchor)": "#f5b041",
     "Kurkar (Anchor)": "#d7bde2",
-    "Rock (Anchor)": "#aeb6bf",
+    "Chalk (Anchor)": "#ebdef0",
+    "Soft Limestone (Anchor)": "#d6eaf8",
+    "Hard Limestone / Dolomite (Anchor)": "#aeb6bf",
+    "Weathered Basalt (Anchor)": "#85929e",
 }
-
 
 def calc_shear_stress(w, t_peak, t_res, w_p, w_r):
     w_abs = abs(w)
@@ -402,14 +404,44 @@ def plot_swelling_cross_section(
     return fig
 
 
-def sync_depths_and_thickness(df):
+def _map_swell_soil_to_lib(soil_label):
+    s = str(soil_label).strip()
+    if "Swelling Clay" in s:
+        return "Clay"
+    if "Swelling Marl" in s:
+        return "Marl"
+    if "Non-Swelling Fill" in s:
+        return "Fill"
+    if " (Anchor)" in s:
+        return s.replace(" (Anchor)", "").strip()
+    return s
+
+
+def sync_depths_and_thickness(df, prev_df=None, pile_mat="Concrete"):
     df = df.copy().reset_index(drop=True)
     if len(df) == 0:
         return df
     th = pd.to_numeric(df["Layer Thickness (m)"], errors="coerce").fillna(1.0).clip(lower=0.05)
     df["Layer Thickness (m)"] = th.round(3)
     df["Bottom Depth (m)"] = th.cumsum().round(3)
+
+    if prev_df is not None and len(prev_df) > 0:
+        for i in range(min(len(df), len(prev_df))):
+            new_soil = str(df.at[i, "Soil Type"]).strip()
+            old_soil = str(prev_df.at[i, "Soil Type"]).strip()
+            if new_soil != old_soil:
+                lib_key = _map_swell_soil_to_lib(new_soil)
+                dp, wp, dr, wr = get_interface_params(pile_mat, lib_key)
+                df.at[i, "Peak Friction δ_peak (°)"] = dp
+                df.at[i, "Peak Disp w_peak (mm)"] = wp
+                df.at[i, "Residual Friction δ_res (°)"] = dr
+                df.at[i, "Residual Disp w_res (mm)"] = wr
+                if "(Anchor)" in new_soil or "Non-Swelling" in new_soil or new_soil == "Silt":
+                    df.at[i, "Swelling Layer?"] = False
+                    df.at[i, "Max Free Swell Δh_max (mm)"] = 0.0
+                    df.at[i, "Max Swell Pressure σ_swell (kPa)"] = 0.0
     return df
+
 
 
 def build_swell_preset_df(preset_name, material_name):
@@ -573,7 +605,7 @@ if len(edited_df) > 0:
     cleaned_edit["Peak Disp w_peak (mm)"] = pd.to_numeric(cleaned_edit["Peak Disp w_peak (mm)"], errors="coerce").fillna(3.0)
     cleaned_edit["Residual Friction δ_res (°)"] = pd.to_numeric(cleaned_edit["Residual Friction δ_res (°)"], errors="coerce").fillna(18.0)
     cleaned_edit["Residual Disp w_res (mm)"] = pd.to_numeric(cleaned_edit["Residual Disp w_res (mm)"], errors="coerce").fillna(9.0)
-    synced_df = sync_depths_and_thickness(cleaned_edit)
+    synced_df = sync_depths_and_thickness(cleaned_edit, st.session_state["sw_layers_df"], pile_mat)
     if not synced_df.equals(st.session_state["sw_layers_df"]):
         st.session_state["sw_layers_df"] = synced_df
         st.rerun()
