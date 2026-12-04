@@ -551,7 +551,7 @@ if len(edited_df) > 0:
     cleaned_edit["Peak Disp w_peak (mm)"] = pd.to_numeric(cleaned_edit["Peak Disp w_peak (mm)"], errors="coerce").fillna(3.0)
     cleaned_edit["Residual Friction δ_res (°)"] = pd.to_numeric(cleaned_edit["Residual Friction δ_res (°)"], errors="coerce").fillna(25.0)
     cleaned_edit["Residual Disp w_res (mm)"] = pd.to_numeric(cleaned_edit["Residual Disp w_res (mm)"], errors="coerce").fillna(8.0)
-        synced_df = sync_depths_and_thickness(cleaned_edit, st.session_state["sc_layers_df"], pile_mat)
+    synced_df = sync_depths_and_thickness(cleaned_edit, st.session_state["sc_layers_df"], pile_mat)
     if not synced_df.equals(st.session_state["sc_layers_df"]):
         st.session_state["sc_layers_df"] = synced_df
         st.rerun()
