@@ -803,6 +803,22 @@ soil_preset = st.sidebar.selectbox(
         "Hard Limestone / Dolomite",
     ),
 )
+st.sidebar.markdown("---")
+if st.sidebar.checkbox("Show Model Theory & Manual", value=False, key="hmp_help_cb"):
+    st.sidebar.markdown(
+        """
+        <div style="font-family: 'Times New Roman', Times, serif; font-size: 13.5px; line-height: 1.45; background-color: #f8f9f9; padding: 10px; border-left: 3px solid #2e86c1; border-radius: 4px;">
+          <strong>Governing Physics:</strong><br>
+          &bull; <em>Upper Zone (z &le; z<sub>plug</sub>):</em> Soft clay intrusion (H<sub>clay</sub>) mobilizes inner + outer friction.<br>
+          &bull; <em>Diaphragm (z = z<sub>plug</sub>):</em> Full cross-section bearing transfers axial load jump into soil core.<br>
+          &bull; <em>Lower Skirt (z<sub>plug</sub> &lt; z &le; L):</em> Outer + inner skirt friction + annular tip bearing.<br><br>
+          <strong>Data Entry Tips:</strong><br>
+          1. Set total length <em>L</em>, diaphragm depth <em>z<sub>plug</sub></em>, and clay height <em>H<sub>clay</sub></em>.<br>
+          2. Define diaphragm bearing (<em>q<sub>ult,plug</sub>, k<sub>plug</sub></em>) and lower toe bearing.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 preset_key = f"{pile_mat}_{soil_preset}"
 if "hmp_layers_df" not in st.session_state or st.session_state.get("hmp_preset_key") != preset_key:
