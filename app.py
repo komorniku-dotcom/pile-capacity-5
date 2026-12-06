@@ -40,6 +40,18 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.markdown("---")
+st.subheader("Select Analysis Workflow Mode")
+work_mode = st.radio(
+    "Workflow Mode:",
+    (
+        "Mode 1: Forward Prediction (Lab & Pressuremeter Data)",
+        "Mode 2: Field Load Test Comparison & Verification",
+        "Mode 3: Back-Analysis & Site Calibration (Test Pile -> Design Pile)",
+    ),
+    horizontal=True,
+    label_visibility="collapsed",
+)
+st.markdown("---")
 
 def calc_shear_stress(w, t_peak, t_res, w_p, w_r):
     if w <= 1e-9 or t_peak <= 0:
@@ -559,14 +571,136 @@ if len(edited_df) > 0:
 full_soil_df = st.session_state["sc_layers_df"].copy().reset_index(drop=True)
 layers_df = slice_layers_to_pile_length(full_soil_df, L_pile)
 
-with st.expander("Optional: Field Load Test Data for Comparison on Graph"):
-    field_rows = ((0.0, 0.0), (400.0, 1.2), (800.0, 3.1), (1200.0, 6.5), (1600.0, 14.0))
-    field_test_df = st.data_editor(
-        pd.DataFrame.from_records(field_rows, columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)")),
+if "field_test_df" not in st.session_state:
+    st.session_state["field_test_df"] = pd.DataFrame.from_records(
+        ((0.0, 0.0), (400.0, 1.2), (800.0, 3.1), (1200.0, 6.5), (1600.0, 14.0)),
+        columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)"),
+    )
+
+if work_mode == "Mode 1: Forward Prediction (Lab & Pressuremeter Data)":
+    field_test_df = pd.DataFrame(columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)"))
+
+elif work_mode == "Mode 2: Field Load Test Comparison & Verification":
+    st.markdown("### Field Load Test Data (Verification Against Calculated Curve)")
+    st.caption("Enter measured field load-settlement points below to overlay on the model curve and evaluate prediction accuracy.")
+    st.session_state["field_test_df"] = st.data_editor(
+        st.session_state["field_test_df"],
         num_rows="dynamic",
         use_container_width=True,
         hide_index=True,
+        key="field_editor_mode2",
     )
+    field_test_df = st.session_state["field_test_df"].copy()
+
+else:
+    st.markdown("### Mode 3: Back-Analysis & Site Calibration (Known Stratigraphy & Pile Properties)")
+    st.info(
+        "Methodology: Using the known borehole stratigraphy, laboratory direct shear laws (δ_peak -> δ_res), "
+        "and test pile geometry, this module calibrates site-specific lateral stress (λ_σ) and base resistance (λ_base) "
+        "against field load test measurements, then saves the calibrated profile for new design piles (e.g., 10m test -> 7m design)."
+    )
+    ba_c1, ba_c2, ba_c3 = st.columns(3)
+    with ba_c1:
+        D_test_ba = st.number_input("Test Pile Diameter D_test (m):", min_value=0.2, max_value=3.0, value=float(D), step=0.05)
+    with ba_c2:
+        L_test_ba = st.number_input("Test Pile Length L_test (m):", min_value=1.0, max_value=100.0, value=float(L_pile), step=0.5)
+    with ba_c3:
+        cal_base_opt = st.checkbox("Also Calibrate Base Resistance (λ_base)", value=True)
+
+    st.session_state["field_test_df"] = st.data_editor(
+        st.session_state["field_test_df"],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="field_editor_mode3",
+    )
+    field_test_df = st.session_state["field_test_df"].copy()
+
+    def _eval_head_settlement_for_load(df_sim, E_val, D_val, p_target, b_type, B_p, q_u, k_i, b_tbl):
+        if p_target <= 1e-6:
+            return 0.0
+        f_lim = find_max_friction_load_zero_base(df_sim, E_val, D_val)
+        if p_target <= f_lim:
+            res_p = run_pile_model_partial_load(df_sim, E_val, D_val, p_target)
+            return float(res_p[1].item(0) * 1000.0)
+        lw, hw = 0.0, 0.5
+        for _ in range(45):
+            mw = 0.5 * (lw + hw)
+            rt = run_pile_model_from_base(df_sim, E_val, D_val, mw, b_type, B_p, q_u, k_i, b_tbl)
+            if float(rt[4].item(0)) < p_target:
+                lw = mw
+            else:
+                hw = mw
+        rf = run_pile_model_from_base(df_sim, E_val, D_val, 0.5 * (lw + hw), b_type, B_p, q_u, k_i, b_tbl)
+        if p_target > float(rf[4].item(0)) + 5.0:
+            return float(rf[1].item(0) * 1000.0) + 0.15 * (p_target - float(rf[4].item(0)))
+        return float(rf[1].item(0) * 1000.0)
+
+    if st.button("Run Back-Analysis Calibration on Site Profile", type="primary"):
+        clean_ba = field_test_df.dropna().copy()
+        clean_ba = clean_ba[clean_ba["Measured Head Load P0 (kN)"] > 0]
+        test_layers_ba = slice_layers_to_pile_length(full_soil_df, L_test_ba)
+
+        if len(clean_ba) == 0 or len(test_layers_ba) == 0:
+            st.warning("Please enter at least one positive field load-settlement point and ensure soil layers exist.")
+        else:
+            p_meas = clean_ba["Measured Head Load P0 (kN)"].values.astype(float)
+            w_meas = clean_ba["Measured Head Settlement w0 (mm)"].values.astype(float)
+
+            best_err = 1e18
+            best_lam_s = 1.0
+            best_lam_b = 1.0
+
+            s_grid = np.linspace(0.4, 2.0, 33)
+            b_grid = np.linspace(0.4, 2.0, 17) if cal_base_opt else [1.0]
+
+            for ls in s_grid:
+                df_try = test_layers_ba.copy()
+                df_try["Initial Pressuremeter σ'h (kPa)"] = test_layers_ba["Initial Pressuremeter σ'h (kPa)"] * ls
+                for lb in b_grid:
+                    err_sq = 0.0
+                    for pm, wm in zip(p_meas, w_meas):
+                        w_pred = _eval_head_settlement_for_load(
+                            df_try,
+                            E,
+                            D_test_ba,
+                            pm,
+                            base_model_type,
+                            B_parab * lb,
+                            q_ult_hyp * lb,
+                            k_init_hyp * lb,
+                            default_base_table,
+                        )
+                        err_sq += (w_pred - wm) ** 2
+                    rmse_val = np.sqrt(err_sq / len(p_meas))
+                    if rmse_val < best_err:
+                        best_err = rmse_val
+                        best_lam_s = float(ls)
+                        best_lam_b = float(lb)
+
+            cal_full_df = full_soil_df.copy()
+            cal_full_df["Initial Pressuremeter σ'h (kPa)"] = (cal_full_df["Initial Pressuremeter σ'h (kPa)"] * best_lam_s).round(1)
+            st.session_state["ba_result"] = {
+                "lam_s": best_lam_s,
+                "lam_b": best_lam_b,
+                "rmse": best_err,
+                "cal_df": cal_full_df,
+                "D_test": D_test_ba,
+                "L_test": L_test_ba,
+            }
+
+    if "ba_result" in st.session_state:
+        ba_res = st.session_state["ba_result"]
+        st.success(
+            f"Back-Analysis Complete (Test Pile D={ba_res['D_test']}m, L={ba_res['L_test']}m): "
+            f"Calibrated Lateral Stress Factor λ_σ = {ba_res['lam_s']:.3f} | "
+            f"Base Resistance Factor λ_base = {ba_res['lam_b']:.3f} | "
+            f"Fit RMSE = {ba_res['rmse']:.2f} mm"
+        )
+        st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
+        if st.button("Save & Apply Calibrated Site Profile to Active Table (Then Change L for Design Pile)"):
+            st.session_state["sc_layers_df"] = ba_res["cal_df"].copy()
+            st.rerun()
 
 if len(layers_df) > 0:
     F_fric_at_zero_base = find_max_friction_load_zero_base(layers_df, E, D)
