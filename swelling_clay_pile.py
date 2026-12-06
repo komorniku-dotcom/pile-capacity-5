@@ -53,19 +53,6 @@ work_mode = st.radio(
 )
 st.markdown("---")
 
-st.subheader("Select Analysis Workflow Mode")
-work_mode = st.radio(
-    "Workflow Mode:",
-    (
-        "Mode 1: Forward Prediction (Lab, Swelling & Pressuremeter Data)",
-        "Mode 2: Field Load Test Comparison & Verification",
-        "Mode 3: Back-Analysis & Site Calibration (Test Pile -> Design Pile)",
-    ),
-    horizontal=True,
-    label_visibility="collapsed",
-)
-st.markdown("---")
-
 SOIL_COLORS = {
     "Swelling Clay (High)": "#e6b0aa",
     "Swelling Clay (Medium)": "#f5cba7",
@@ -890,7 +877,9 @@ if len(layers_df) > 0:
             label="Pile Head Heave w0 (mm)",
         )
         clean_fh = field_heave_df.dropna().copy()
-        if len(clean_fh) > 0:
+        clean_fh = field_heave_df.dropna().copy()
+        if work_mode != "Mode 1: Forward Prediction (Lab Swell & Wetting Front Data)" and len(clean_fh) > 0:
+
             zw_f = clean_fh["Measured Wetting Depth z_wet (m)"].values.astype(float)
             w0_f = clean_fh["Measured Pile Head Heave w0 (mm)"].values.astype(float)
             l_wf = ax_w10.plot(
