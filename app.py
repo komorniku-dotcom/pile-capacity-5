@@ -708,7 +708,7 @@ else:
             f"Fit RMSE = {ba_res['rmse']:.2f} mm"
         )
         st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
-     if st.button("Save & Apply Calibrated Site Profile (Shaft + Base) to Active Design"):
+        if st.button("Save & Apply Calibrated Site Profile (Shaft + Base) to Active Design"):
             st.session_state["sc_layers_df"] = ba_res["cal_df"].copy()
             lb_val = ba_res["lam_b"]
             st.session_state["sc_q_ult"] = round(float(st.session_state["sc_q_ult"]) * lb_val, 1)
