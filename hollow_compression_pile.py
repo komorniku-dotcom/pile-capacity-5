@@ -595,6 +595,22 @@ soil_preset = st.sidebar.selectbox(
         "Hard Limestone / Dolomite",
     ),
 )
+st.sidebar.markdown("---")
+if st.sidebar.checkbox("Show Model Theory & Manual", value=False, key="hc_help_cb"):
+    st.sidebar.markdown(
+        """
+        <div style="font-family: 'Times New Roman', Times, serif; font-size: 13.5px; line-height: 1.45; background-color: #f8f9f9; padding: 10px; border-left: 3px solid #2e86c1; border-radius: 4px;">
+          <strong>Governing Physics:</strong><br>
+          &bull; <em>Unplugged:</em> Outer + inner plug friction (H<sub>plug</sub>) + annular wall bearing (A<sub>wall</sub>&middot;q<sub>base</sub>).<br>
+          &bull; <em>Plugged:</em> Locks when F<sub>in,plug</sub> &ge; A<sub>plug</sub>&middot;q<sub>base</sub>, acting across full area A<sub>total</sub>.<br><br>
+          <strong>Data Entry Tips:</strong><br>
+          1. Set <em>D<sub>out</sub></em>, wall thickness <em>t<sub>wall</sub></em> (mm), and plug height <em>H<sub>plug</sub></em>.<br>
+          2. Select <em>Auto-Check Plugging</em> or force Open/Closed mode.<br>
+          3. Use <em>Mode 3</em> to calibrate &lambda;<sub>&sigma;</sub> &amp; &lambda;<sub>base</sub> from field tests.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 preset_key = f"{pile_mat}_{soil_preset}"
 if "hc_layers_df" not in st.session_state or st.session_state.get("hc_preset_key") != preset_key:
