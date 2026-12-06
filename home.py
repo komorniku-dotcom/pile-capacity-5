@@ -288,7 +288,7 @@ elif selected_manual == "Module 3: Hollow Pile — Compression":
         """,
         unsafe_allow_html=True,
     )
-    elif selected_manual == "Module 4: Hollow Pile — Tension & Soil Plug":
+elif selected_manual == "Module 4: Hollow Pile — Tension & Soil Plug":
     st.markdown(
         """
         <div class="module-card">
