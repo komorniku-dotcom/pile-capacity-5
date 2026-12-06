@@ -772,7 +772,7 @@ elif base_model_type == "Parabolic (B * sqrt(w))":
     B_parab = st.sidebar.number_input("Parabolic Factor B (kN/m^0.5)", key="hmp_B_parab", step=100.0)
 else:
     default_base_table = st.sidebar.data_editor(default_base_table, num_rows="dynamic", hide_index=True)
-    st.sidebar.markdown("---")
+st.sidebar.markdown("---")
 st.sidebar.header("2A. Internal Clay Intrusion & Lower Plug")
 clay_intrusion = st.sidebar.checkbox("Upper Clay Intrusion Inside Pipe Above Plug", value=True)
 H_clay_up = 0.0
