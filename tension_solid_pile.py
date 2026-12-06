@@ -1071,7 +1071,6 @@ if len(layers_df) > 0:
             ),
         )
 
-        )
         summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
         summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
 
