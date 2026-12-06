@@ -664,7 +664,6 @@ if st.sidebar.checkbox("Show Model Theory & Manual", value=False, key="hcc_help_
         """,
         unsafe_allow_html=True,
     )
-
 preset_key = f"{pile_mat}_{soil_preset}"
 if "hcc_layers_df" not in st.session_state or st.session_state.get("hcc_preset_key") != preset_key:
     st.session_state["hcc_layers_df"] = build_layered_profile_df(soil_preset, pile_mat)
