@@ -613,6 +613,10 @@ D_in_shaft, D_open_eff, A_gross, A_wall_shaft, A_open_toe, A_toe_bearing, U_out,
 st.sidebar.caption(
     f"D_in = {D_in_shaft:.3f} m | D_open = {D_open_eff:.3f} m | Toe Closure = {closure_ratio:.1f}% (A_bearing = {A_toe_bearing:.4f} m²)"
 )
+preset_key = f"{pile_mat}_{soil_preset}"
+if "hcc_layers_df" not in st.session_state or st.session_state.get("hcc_preset_key") != preset_key:
+    st.session_state["hcc_layers_df"] = build_layered_profile_df(soil_preset, pile_mat)
+    st.session_state["hcc_preset_key"] = preset_key
 
 st.sidebar.markdown("---")
 st.sidebar.header("3. Base Bearing Model & Load Range")
