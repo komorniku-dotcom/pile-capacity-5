@@ -889,7 +889,7 @@ if len(layers_df) > 0:
             markersize=7,
             label="Pile Head Heave w0 (mm)",
         )
-                    clean_fh = field_heave_df.dropna().copy()
+        clean_fh = field_heave_df.dropna().copy()
         if len(clean_fh) > 0:
             zw_f = clean_fh["Measured Wetting Depth z_wet (m)"].values.astype(float)
             w0_f = clean_fh["Measured Pile Head Heave w0 (mm)"].values.astype(float)
