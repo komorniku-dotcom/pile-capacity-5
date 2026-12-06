@@ -40,6 +40,18 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.markdown("---")
+st.subheader("Select Analysis Workflow Mode")
+work_mode = st.radio(
+    "Workflow Mode:",
+    (
+        "Mode 1: Forward Prediction (Lab & Pressuremeter Data)",
+        "Mode 2: Field Uplift Test Comparison & Verification",
+        "Mode 3: Back-Analysis & Site Calibration (Test Pile -> Design Pile)",
+    ),
+    horizontal=True,
+    label_visibility="collapsed",
+)
+st.markdown("---")
 
 def calc_shear_stress(w, t_peak, t_res, w_p, w_r):
     if w <= 1e-9 or t_peak <= 0:
@@ -666,14 +678,123 @@ if len(edited_df) > 0:
 full_soil_df = st.session_state["ht_layers_df"].copy().reset_index(drop=True)
 layers_df = slice_layers_to_pile_length(full_soil_df, L_pile)
 
-with st.expander("Optional: Field Uplift Load Test Data for Comparison on Graph"):
-    field_rows = ((0.0, 0.0), (250.0, 1.1), (500.0, 3.0), (750.0, 6.8), (950.0, 15.0))
-    field_test_df = st.data_editor(
-        pd.DataFrame.from_records(field_rows, columns=("Measured Uplift Load T0 (kN)", "Measured Head Uplift w0 (mm)")),
+if "ht_field_test_df" not in st.session_state:
+    st.session_state["ht_field_test_df"] = pd.DataFrame.from_records(
+        ((0.0, 0.0), (250.0, 1.1), (500.0, 3.0), (750.0, 6.8), (950.0, 15.0)),
+        columns=("Measured Uplift Load T0 (kN)", "Measured Head Uplift w0 (mm)"),
+    )
+
+if work_mode == "Mode 1: Forward Prediction (Lab & Pressuremeter Data)":
+    field_test_df = pd.DataFrame(columns=("Measured Uplift Load T0 (kN)", "Measured Head Uplift w0 (mm)"))
+
+elif work_mode == "Mode 2: Field Uplift Test Comparison & Verification":
+    st.markdown("### Field Uplift Test Data (Verification Against Calculated Curve)")
+    st.caption("Enter measured field uplift load-displacement points below to overlay on the model curve.")
+    st.session_state["ht_field_test_df"] = st.data_editor(
+        st.session_state["ht_field_test_df"],
         num_rows="dynamic",
         use_container_width=True,
         hide_index=True,
+        key="ht_field_editor_mode2",
     )
+    field_test_df = st.session_state["ht_field_test_df"].copy()
+
+else:
+    st.markdown("### Mode 3: Back-Analysis & Site Calibration (Known Stratigraphy & Hollow Pile Properties)")
+    st.info(
+        "Methodology: Using the known borehole stratigraphy, laboratory direct shear laws (δ_peak -> δ_res), "
+        "and test pile geometry (D_out, t_wall, L_test), this module calibrates the site-specific lateral stress factor (λ_σ) "
+        "against field uplift test measurements, then saves the calibrated profile for new design piles."
+    )
+    ba_c1, ba_c2, ba_c3 = st.columns(3)
+    with ba_c1:
+        D_test_ba = st.number_input("Test Outer Dia. D_out (m):", min_value=0.2, max_value=3.0, value=float(D_out), step=0.05)
+    with ba_c2:
+        t_test_mm_ba = st.number_input("Test Wall t_wall (mm):", min_value=2.0, max_value=500.0, value=float(t_wall_mm), step=1.0)
+    with ba_c3:
+        L_test_ba = st.number_input("Test Pile Length L_test (m):", min_value=1.0, max_value=100.0, value=float(L_pile), step=0.5)
+
+    st.session_state["ht_field_test_df"] = st.data_editor(
+        st.session_state["ht_field_test_df"],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="ht_field_editor_mode3",
+    )
+    field_test_df = st.session_state["ht_field_test_df"].copy()
+
+    def _eval_ht_head_uplift(df_sim, E_val, D_o, t_w, g_pile, g_soil, p_mode, H_p, ft_val, t_target):
+        if t_target <= 1e-6:
+            return 0.0
+        t_lim = find_max_hollow_uplift_zero_base(df_sim, E_val, D_o, t_w, g_pile, g_soil, p_mode, H_p, ft_val)
+        if t_target <= t_lim:
+            res_p = run_hollow_tension_partial(df_sim, E_val, D_o, t_w, g_pile, g_soil, p_mode, H_p, ft_val, t_target)
+            return float(res_p[1].item(0) * 1000.0)
+        lw, hw = 0.0, 0.12
+        for _ in range(45):
+            mw = 0.5 * (lw + hw)
+            rt = run_hollow_tension_from_base(df_sim, E_val, D_o, t_w, g_pile, g_soil, p_mode, H_p, ft_val, mw)
+            if float(rt[4].item(0)) < t_target:
+                lw = mw
+            else:
+                hw = mw
+        rf = run_hollow_tension_from_base(df_sim, E_val, D_o, t_w, g_pile, g_soil, p_mode, H_p, ft_val, 0.5 * (lw + hw))
+        t_ach = float(rf[4].item(0))
+        if t_target > t_ach + 5.0:
+            return float(rf[1].item(0) * 1000.0) + 0.25 * (t_target - t_ach)
+        return float(rf[1].item(0) * 1000.0)
+
+    if st.button("Run Hollow Uplift Back-Analysis Calibration", type="primary"):
+        clean_ba = field_test_df.dropna().copy()
+        clean_ba = clean_ba[clean_ba["Measured Uplift Load T0 (kN)"] > 0]
+        test_layers_ba = slice_layers_to_pile_length(full_soil_df, L_test_ba)
+
+        if len(clean_ba) == 0 or len(test_layers_ba) == 0:
+            st.warning("Please enter at least one positive field uplift point and ensure soil layers exist.")
+        else:
+            t_meas = clean_ba["Measured Uplift Load T0 (kN)"].values.astype(float)
+            w_meas = clean_ba["Measured Head Uplift w0 (mm)"].values.astype(float)
+
+            best_err = 1e18
+            best_lam_s = 1.0
+            s_grid = np.linspace(0.4, 2.0, 49)
+
+            for ls in s_grid:
+                df_try = test_layers_ba.copy()
+                df_try["Initial Pressuremeter σ'h (kPa)"] = test_layers_ba["Initial Pressuremeter σ'h (kPa)"] * ls
+                err_sq = 0.0
+                for tm, wm in zip(t_meas, w_meas):
+                    w_pred = _eval_ht_head_uplift(
+                        df_try, E, D_test_ba, t_test_mm_ba / 1000.0, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, tm
+                    )
+                    err_sq += (w_pred - wm) ** 2
+                rmse_val = np.sqrt(err_sq / len(t_meas))
+                if rmse_val < best_err:
+                    best_err = rmse_val
+                    best_lam_s = float(ls)
+
+            cal_full_df = full_soil_df.copy()
+            cal_full_df["Initial Pressuremeter σ'h (kPa)"] = (cal_full_df["Initial Pressuremeter σ'h (kPa)"] * best_lam_s).round(1)
+            st.session_state["ht_ba_result"] = {
+                "lam_s": best_lam_s,
+                "rmse": best_err,
+                "cal_df": cal_full_df,
+                "D_test": D_test_ba,
+                "L_test": L_test_ba,
+            }
+
+    if "ht_ba_result" in st.session_state:
+        ba_res = st.session_state["ht_ba_result"]
+        st.success(
+            f"Back-Analysis Complete (Test Pile D_out={ba_res['D_test']}m, L={ba_res['L_test']}m): "
+            f"Calibrated Lateral Stress Factor λ_σ = {ba_res['lam_s']:.3f} | "
+            f"Fit RMSE = {ba_res['rmse']:.2f} mm"
+        )
+        st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
+        if st.button("Save & Apply Calibrated Site Profile to Active Design"):
+            st.session_state["ht_layers_df"] = ba_res["cal_df"].copy()
+            st.rerun()
+
 if len(layers_df) > 0:
     T_threshold_zero_toe = find_max_hollow_uplift_zero_base(layers_df, E, D_out, t_wall, gamma_pile, gamma_soil, plug_mode, H_plug, f_t)
     T0_list, w0_tot_list, w0_el_list, w0_fr_list, cum_fric_list = [], [], [], [], []
@@ -1086,7 +1207,15 @@ if len(layers_df) > 0:
             ("Plug Uplift Resistance T_plug (kN)", f"{T_plug_eval:,.1f}"),
             ("Total Head Uplift w0 (mm)", f"{w0_tot_eval:.2f}"),
             ("Peak Uplift Capacity T_ult (kN)", f"{peak_uplift_capacity:,.1f}"),
+            ("Peak Uplift Capacity T_ult (kN)", f"{peak_uplift_capacity:,.1f}"),
+            (
+                "Back-Analysis Site Calibration",
+                f"λ_σ = {st.session_state['ht_ba_result']['lam_s']:.3f} (RMSE={st.session_state['ht_ba_result']['rmse']:.2f} mm)"
+                if "ht_ba_result" in st.session_state
+                else "Not Applied (Initial Lab/Pressuremeter Data)",
+            ),
         )
+
         summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
         summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
 
