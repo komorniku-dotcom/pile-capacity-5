@@ -744,7 +744,7 @@ else:
             return float(rf[1].item(0) * 1000.0) + 0.25 * (t_target - t_ach)
         return float(rf[1].item(0) * 1000.0)
 
-    if st.button("Run Hollow Uplift Back-Analysis Calibration", type="primary"):
+        if st.button("Run Hollow Uplift Back-Analysis Calibration", type="primary"):
         clean_ba = field_test_df.dropna().copy()
         clean_ba = clean_ba[clean_ba["Measured Uplift Load T0 (kN)"] > 0]
         test_layers_ba = slice_layers_to_pile_length(full_soil_df, L_test_ba)
@@ -755,22 +755,50 @@ else:
             t_meas = clean_ba["Measured Uplift Load T0 (kN)"].values.astype(float)
             w_meas = clean_ba["Measured Head Uplift w0 (mm)"].values.astype(float)
 
-            best_err = 1e18
-            best_lam_s = 1.0
-            s_grid = np.linspace(0.4, 2.0, 49)
-
-            for ls in s_grid:
+            def _score_lam_s(ls_val):
                 df_try = test_layers_ba.copy()
-                df_try["Initial Pressuremeter σ'h (kPa)"] = test_layers_ba["Initial Pressuremeter σ'h (kPa)"] * ls
+                df_try["Initial Pressuremeter σ'h (kPa)"] = test_layers_ba["Initial Pressuremeter σ'h (kPa)"] * ls_val
+                t_lim_ls = find_max_hollow_uplift_zero_base(
+                    df_try, E, D_test_ba, t_test_mm_ba / 1000.0, gamma_pile, gamma_soil, plug_mode, H_plug, f_t
+                )
                 err_sq = 0.0
                 for tm, wm in zip(t_meas, w_meas):
-                    w_pred = _eval_ht_head_uplift(
-                        df_try, E, D_test_ba, t_test_mm_ba / 1000.0, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, tm
-                    )
+                    if tm <= t_lim_ls:
+                        res_p = run_hollow_tension_partial(
+                            df_try, E, D_test_ba, t_test_mm_ba / 1000.0, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, tm
+                        )
+                        w_pred = float(res_p[1].item(0) * 1000.0)
+                    else:
+                        lw, hw = 0.0, 0.12
+                        for _ in range(28):
+                            mw = 0.5 * (lw + hw)
+                            rt = run_hollow_tension_from_base(
+                                df_try, E, D_test_ba, t_test_mm_ba / 1000.0, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, mw
+                            )
+                            if float(rt[4].item(0)) < tm:
+                                lw = mw
+                            else:
+                                hw = mw
+                        rf = run_hollow_tension_from_base(
+                            df_try, E, D_test_ba, t_test_mm_ba / 1000.0, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, 0.5 * (lw + hw)
+                        )
+                        t_ach = float(rf[4].item(0))
+                        w_pred = float(rf[1].item(0) * 1000.0) + (0.25 * (tm - t_ach) if tm > t_ach + 5.0 else 0.0)
                     err_sq += (w_pred - wm) ** 2
-                rmse_val = np.sqrt(err_sq / len(t_meas))
-                if rmse_val < best_err:
-                    best_err = rmse_val
+                return float(np.sqrt(err_sq / len(t_meas)))
+
+            best_lam_s = 1.0
+            best_err = 1e18
+            for ls in np.linspace(0.4, 2.0, 17):
+                err_v = _score_lam_s(float(ls))
+                if err_v < best_err:
+                    best_err = err_v
+                    best_lam_s = float(ls)
+
+            for ls in np.linspace(max(0.3, best_lam_s - 0.1), min(2.5, best_lam_s + 0.1), 11):
+                err_v = _score_lam_s(float(ls))
+                if err_v < best_err:
+                    best_err = err_v
                     best_lam_s = float(ls)
 
             cal_full_df = full_soil_df.copy()
@@ -782,6 +810,7 @@ else:
                 "D_test": D_test_ba,
                 "L_test": L_test_ba,
             }
+
 
     if "ht_ba_result" in st.session_state:
         ba_res = st.session_state["ht_ba_result"]
