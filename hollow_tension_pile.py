@@ -594,6 +594,22 @@ soil_preset = st.sidebar.selectbox(
         "Hard Limestone / Dolomite",
     ),
 )
+st.sidebar.markdown("---")
+if st.sidebar.checkbox("Show Model Theory & Manual", value=False, key="ht_help_cb"):
+    st.sidebar.markdown(
+        """
+        <div style="font-family: 'Times New Roman', Times, serif; font-size: 13.5px; line-height: 1.45; background-color: #f8f9f9; padding: 10px; border-left: 3px solid #2e86c1; border-radius: 4px;">
+          <strong>Governing Physics:</strong><br>
+          &bull; <em>Plug Slippage (F<sub>in</sub> &le; W<sub>plug</sub>):</em> Capacity = F<sub>out</sub> + F<sub>in,plug</sub> + W<sub>pile</sub>.<br>
+          &bull; <em>Plug Lifting (F<sub>in</sub> &gt; W<sub>plug</sub>):</em> Plug lifts with pile; Capacity = F<sub>out</sub> + W<sub>plug</sub> + W<sub>pile</sub>.<br><br>
+          <strong>Data Entry Tips:</strong><br>
+          1. Define <em>D<sub>out</sub></em>, <em>t<sub>wall</sub></em> (mm), <em>&gamma;<sub>pile</sub></em>, and plug unit weight <em>&gamma;<sub>soil</sub></em>.<br>
+          2. Set plug height <em>H<sub>plug</sub></em> and maximum uplift load <em>T<sub>max</sub></em>.<br>
+          3. Check governing mechanism (Slippage vs. Lifting) in results.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 preset_key = f"{pile_mat}_{soil_preset}"
