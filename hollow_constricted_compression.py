@@ -648,6 +648,22 @@ soil_preset = st.sidebar.selectbox(
         "Hard Limestone / Dolomite",
     ),
 )
+st.sidebar.markdown("---")
+if st.sidebar.checkbox("Show Model Theory & Manual", value=False, key="hcc_help_cb"):
+    st.sidebar.markdown(
+        """
+        <div style="font-family: 'Times New Roman', Times, serif; font-size: 13.5px; line-height: 1.45; background-color: #f8f9f9; padding: 10px; border-left: 3px solid #2e86c1; border-radius: 4px;">
+          <strong>Governing Physics:</strong><br>
+          &bull; <em>Toe Aperture (D<sub>open</sub> &le; D<sub>in</sub>):</em> Solid ring A<sub>solid</sub> = (&pi;/4)(D<sub>out</sub><sup>2</sup>&minus;D<sub>open</sub><sup>2</sup>) bears directly on soil.<br>
+          &bull; <em>Arching Amplification:</em> Internal plug resistance scales by (D<sub>in</sub>/D<sub>open</sub>)<sup>2</sup> across orifice A<sub>open</sub>.<br><br>
+          <strong>Data Entry Tips:</strong><br>
+          1. Enter <em>D<sub>out</sub></em>, <em>t<sub>wall</sub></em> (mm), and toe aperture diameter <em>D<sub>open</sub></em>.<br>
+          2. Set plug height <em>H<sub>plug</sub></em> and base bearing parameters.<br>
+          3. Use <em>Mode 3</em> to calibrate site parameters from load tests.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 preset_key = f"{pile_mat}_{soil_preset}"
 if "hcc_layers_df" not in st.session_state or st.session_state.get("hcc_preset_key") != preset_key:
