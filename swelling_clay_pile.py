@@ -540,6 +540,23 @@ soil_preset = st.sidebar.selectbox(
     "Soil Profile Preset",
     ("Swelling Clay Over Dense Sand Anchor", "Full-Depth Swelling Clay Profile"),
 )
+st.sidebar.markdown("---")
+if st.sidebar.checkbox("Show Model Theory & Manual", value=False, key="sw_help_cb"):
+    st.sidebar.markdown(
+        """
+        <div style="font-family: 'Times New Roman', Times, serif; font-size: 13.5px; line-height: 1.45; background-color: #f8f9f9; padding: 10px; border-left: 3px solid #2e86c1; border-radius: 4px;">
+          <strong>Governing Physics:</strong><br>
+          &bull; <em>Wetted Active Zone (z &le; z<sub>wet</sub>):</em> Soil heave &Delta;h<sub>mob</sub> pulls pile upward (P(z) &lt; 0).<br>
+          &bull; <em>Plastic Sleeve (z &le; z<sub>sleeve</sub>):</em> Eliminates interface shear (&tau; = 0).<br>
+          &bull; <em>Anchorage Zone:</em> Dry/non-swelling layers resist uplift until P(L) = 0.<br><br>
+          <strong>Data Entry Tips:</strong><br>
+          1. Edit <em>Layer Thickness</em>; depths auto-update.<br>
+          2. Set <em>&Delta;h<sub>max</sub></em> (mm) &amp; <em>&sigma;<sub>swell</sub></em> (kPa) for swelling strata.<br>
+          3. Use <em>Mode 3</em> to calibrate &lambda;<sub>swell</sub> from field heave data.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 preset_key = f"{pile_mat}_{soil_preset}"
 if "sw_layers_df" not in st.session_state or st.session_state.get("sw_preset_key") != preset_key:
