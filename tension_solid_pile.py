@@ -621,26 +621,44 @@ else:
         test_layers_ba = slice_layers_to_pile_length(full_soil_df, L_test_ba)
 
         if len(clean_ba) == 0 or len(test_layers_ba) == 0:
-            st.warning("Please enter at least one positive field uplift point and ensure soil layers exist.")
+            st.warning("Please enter at least one positive field uplift point.")
         else:
             t_meas = clean_ba["Measured Uplift Load T0 (kN)"].values.astype(float)
             w_meas = clean_ba["Measured Head Uplift w0 (mm)"].values.astype(float)
 
-            best_err = 1e18
-            best_lam_s = 1.0
-            s_grid = np.linspace(0.4, 2.0, 49)
-
-            for ls in s_grid:
+            def _score_st(ls_v):
                 df_try = test_layers_ba.copy()
-                df_try["Initial Pressuremeter σ'h (kPa)"] = test_layers_ba["Initial Pressuremeter σ'h (kPa)"] * ls
+                df_try["Initial Pressuremeter σ'h (kPa)"] = test_layers_ba["Initial Pressuremeter σ'h (kPa)"] * ls_v
+                t_lim = find_max_uplift_at_zero_base_disp(df_try, E, D_test_ba, gamma_pile, f_tip)
                 err_sq = 0.0
                 for tm, wm in zip(t_meas, w_meas):
-                    w_pred = _eval_head_uplift_for_load(df_try, E, D_test_ba, gamma_pile, f_tension_opt, tm)
+                    if tm <= t_lim:
+                        res_p = run_tension_model_partial_load(df_try, E, D_test_ba, gamma_pile, f_tip, tm)
+                        w_pred = float(res_p["w_total"].item(0) * 1000.0)
+                    else:
+                        lw, hw = 0.0, 0.08
+                        for _ in range(28):
+                            mw = 0.5 * (lw + hw)
+                            rt = run_tension_model_from_base(df_try, E, D_test_ba, gamma_pile, f_tip, mw)
+                            if float(rt["T_node"].item(0)) < tm:
+                                lw = mw
+                            else:
+                                hw = mw
+                        rf = run_tension_model_from_base(df_try, E, D_test_ba, gamma_pile, f_tip, 0.5 * (lw + hw))
+                        t_ach = float(rf["T_node"].item(0))
+                        w_pred = float(rf["w_total"].item(0) * 1000.0) + (0.25 * (tm - t_ach) if tm > t_ach + 5.0 else 0.0)
                     err_sq += (w_pred - wm) ** 2
-                rmse_val = np.sqrt(err_sq / len(t_meas))
-                if rmse_val < best_err:
-                    best_err = rmse_val
-                    best_lam_s = float(ls)
+                return float(np.sqrt(err_sq / len(t_meas)))
+
+            best_err, best_lam_s = 1e18, 1.0
+            for ls in np.linspace(0.4, 2.0, 17):
+                ev = _score_st(float(ls))
+                if ev < best_err:
+                    best_err, best_lam_s = ev, float(ls)
+            for ls in np.linspace(max(0.3, best_lam_s - 0.1), min(2.5, best_lam_s + 0.1), 17):
+                ev = _score_st(float(ls))
+                if ev < best_err:
+                    best_err, best_lam_s = ev, float(ls)
 
             cal_full_df = full_soil_df.copy()
             cal_full_df["Initial Pressuremeter σ'h (kPa)"] = (cal_full_df["Initial Pressuremeter σ'h (kPa)"] * best_lam_s).round(1)
@@ -651,6 +669,7 @@ else:
                 "D_test": D_test_ba,
                 "L_test": L_test_ba,
             }
+
 
     if "st_ba_result" in st.session_state:
         ba_res = st.session_state["st_ba_result"]
