@@ -469,6 +469,23 @@ soil_preset = st.sidebar.selectbox(
         "Hard Limestone / Dolomite",
     ),
 )
+st.sidebar.markdown("---")
+if st.sidebar.checkbox("Show Model Theory & Manual", value=False, key="st_help_cb"):
+    st.sidebar.markdown(
+        """
+        <div style="font-family: 'Times New Roman', Times, serif; font-size: 13.5px; line-height: 1.45; background-color: #f8f9f9; padding: 10px; border-left: 3px solid #2e86c1; border-radius: 4px;">
+          <strong>Governing Equations:</strong><br>
+          &bull; <em>Uplift Equilibrium:</em> T(z+&Delta;z) = T(z) &minus; U&middot;&Delta;z&middot;&tau;(w) &minus; &Delta;W<sub>pile</sub><br>
+          &bull; <em>Self-Weight:</em> &Delta;W<sub>pile</sub> = &gamma;<sub>pile</sub> &middot; A &middot; &Delta;z<br>
+          &bull; <em>Base Condition:</em> Zero base bearing (T<sub>base</sub> = 0 unless tip suction f<sub>tip</sub> is set).<br><br>
+          <strong>Data Entry Tips:</strong><br>
+          1. Enter <em>D</em>, <em>L</em>, <em>E</em>, and unit weight <em>&gamma;<sub>pile</sub></em> (kN/m<sup>3</sup>).<br>
+          2. Define maximum uplift load <em>T<sub>max</sub></em>.<br>
+          3. Edit layers &amp; use <em>Mode 3</em> to calibrate &lambda;<sub>&sigma;</sub> from uplift tests.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 preset_key = f"{pile_mat}_{soil_preset}"
 if "st_layers_df" not in st.session_state or st.session_state.get("st_preset_key") != preset_key:
