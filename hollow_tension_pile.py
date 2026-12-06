@@ -745,9 +745,9 @@ else:
         return float(rf[1].item(0) * 1000.0)
 
         if st.button("Run Hollow Uplift Back-Analysis Calibration", type="primary"):
-        clean_ba = field_test_df.dropna().copy()
-        clean_ba = clean_ba[clean_ba["Measured Uplift Load T0 (kN)"] > 0]
-        test_layers_ba = slice_layers_to_pile_length(full_soil_df, L_test_ba)
+            clean_ba = field_test_df.dropna().copy()
+            clean_ba = clean_ba[clean_ba["Measured Uplift Load T0 (kN)"] > 0]
+            test_layers_ba = slice_layers_to_pile_length(full_soil_df, L_test_ba)
 
         if len(clean_ba) == 0 or len(test_layers_ba) == 0:
             st.warning("Please enter at least one positive field uplift point and ensure soil layers exist.")
