@@ -773,6 +773,20 @@ elif base_model_type == "Parabolic (B * sqrt(w))":
 else:
     default_base_table = st.sidebar.data_editor(default_base_table, num_rows="dynamic", hide_index=True)
     st.sidebar.markdown("---")
+st.sidebar.header("2A. Internal Clay Intrusion & Lower Plug")
+clay_intrusion = st.sidebar.checkbox("Upper Clay Intrusion Inside Pipe Above Plug", value=True)
+H_clay_up = 0.0
+if clay_intrusion and D_open_eff > 1e-4:
+    H_clay_up = st.sidebar.number_input(
+        "Upper Clay Intrusion Height H_clay (m above z_plug):",
+        min_value=0.0,
+        max_value=float(z_plug),
+        value=min(4.0, float(z_plug)),
+        step=0.5,
+    )
+lower_sand_plug = st.sidebar.checkbox("Lower Sand Plug Below z_plug (Compacted)", value=True)
+
+    st.sidebar.markdown("---")
 st.sidebar.header("2. Soil Profile Preset")
 soil_preset = st.sidebar.selectbox(
     "Soil Profile Preset",
