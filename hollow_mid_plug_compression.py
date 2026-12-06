@@ -772,6 +772,29 @@ elif base_model_type == "Parabolic (B * sqrt(w))":
     B_parab = st.sidebar.number_input("Parabolic Factor B (kN/m^0.5)", key="hmp_B_parab", step=100.0)
 else:
     default_base_table = st.sidebar.data_editor(default_base_table, num_rows="dynamic", hide_index=True)
+    st.sidebar.markdown("---")
+st.sidebar.header("2. Soil Profile Preset")
+soil_preset = st.sidebar.selectbox(
+    "Soil Profile Preset",
+    (
+        "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)",
+        "Soil Over Rock Socket (Clay, Marl, Chalk, Limestone)",
+        "Dense Sand",
+        "Loose Sand",
+        "Clay",
+        "Marl",
+        "Silt",
+        "Chalk",
+        "Soft Limestone",
+        "Hard Limestone / Dolomite",
+    ),
+)
+
+preset_key = f"{pile_mat}_{soil_preset}"
+if "hmp_layers_df" not in st.session_state or st.session_state.get("hmp_preset_key") != preset_key:
+    st.session_state["hmp_layers_df"] = build_layered_profile_df(soil_preset, pile_mat)
+    st.session_state["hmp_preset_key"] = preset_key
+
 
 
 st.subheader("1. Soil Profile & Layer Thickness Table (Editable)")
