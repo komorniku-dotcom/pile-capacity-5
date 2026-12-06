@@ -472,6 +472,24 @@ soil_preset = st.sidebar.selectbox(
         "Hard Limestone / Dolomite",
     ),
 )
+st.sidebar.markdown("---")
+if st.sidebar.checkbox("Show Model Theory & Manual", value=False, key="sc_help_cb"):
+    st.sidebar.markdown(
+        """
+        <div style="font-family: 'Times New Roman', Times, serif; font-size: 13.5px; line-height: 1.45; background-color: #f8f9f9; padding: 10px; border-left: 3px solid #2e86c1; border-radius: 4px;">
+          <strong>Governing Equations:</strong><br>
+          &bull; <em>Axial Equilibrium:</em> P(z+&Delta;z) = P(z) &minus; U&middot;&Delta;z&middot;&tau;(w)<br>
+          &bull; <em>Peak Shear:</em> &tau;<sub>peak</sub> = &sigma;'<sub>h</sub> &middot; tan(&delta;<sub>peak</sub>)<br>
+          &bull; <em>Top-Down Integration:</em> Toe stays unstressed (w<sub>base</sub>=0) while P<sub>0</sub> &le; F<sub>shaft,max</sub>.<br><br>
+          <strong>Data Entry Tips:</strong><br>
+          1. Set <em>D</em>, <em>L</em>, and <em>E</em> in Section 1.<br>
+          2. Choose base resistance model in Section 2.<br>
+          3. Edit layer thicknesses &amp; pressuremeter <em>&sigma;'<sub>h</sub></em>.<br>
+          4. Use <em>Mode 3</em> to calibrate &lambda;<sub>&sigma;</sub> &amp; &lambda;<sub>base</sub> from test pile data.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 preset_key = f"{pile_mat}_{soil_preset}"
