@@ -40,6 +40,18 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.markdown("---")
+st.subheader("Select Analysis Workflow Mode")
+work_mode = st.radio(
+    "Workflow Mode:",
+    (
+        "Mode 1: Forward Prediction (Lab & Pressuremeter Data)",
+        "Mode 2: Field Load Test Comparison & Verification",
+        "Mode 3: Back-Analysis & Site Calibration (Test Pile -> Design Pile)",
+    ),
+    horizontal=True,
+    label_visibility="collapsed",
+)
+st.markdown("---")
 
 def calc_shear_stress(w, t_peak, t_res, w_p, w_r):
     if w <= 1e-9 or t_peak <= 0:
@@ -603,47 +615,6 @@ st.sidebar.caption(
 )
 
 st.sidebar.markdown("---")
-st.sidebar.header("2. Internal Soil Plug Condition")
-plug_mode = st.sidebar.selectbox(
-    "Plug Behavior at Constricted Toe",
-    (
-        "Open Aperture (Soil Plug)",
-        "Open Aperture (Unplugged / No Plug Resistance)",
-        "Closed Plate (100% Sealed)",
-    ),
-)
-H_plug = 0.0
-if plug_mode == "Open Aperture (Soil Plug)" and D_open_eff > 1e-4:
-    H_plug = st.sidebar.number_input(
-        "Internal Soil Plug Height H_plug (m from toe):",
-        min_value=0.0,
-        max_value=float(L_pile),
-        value=min(6.0, float(L_pile)),
-        step=0.5,
-    )
-
-soil_preset = st.sidebar.selectbox(
-    "Soil Profile Preset",
-    (
-        "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)",
-        "Soil Over Rock Socket (Clay, Marl, Chalk, Limestone)",
-        "Dense Sand",
-        "Loose Sand",
-        "Clay",
-        "Marl",
-        "Silt",
-        "Chalk",
-        "Soft Limestone",
-        "Hard Limestone / Dolomite",
-    ),
-)
-
-preset_key = f"{pile_mat}_{soil_preset}"
-if "hcc_layers_df" not in st.session_state or st.session_state.get("hcc_preset_key") != preset_key:
-    st.session_state["hcc_layers_df"] = build_layered_profile_df(soil_preset, pile_mat)
-    st.session_state["hcc_preset_key"] = preset_key
-
-st.sidebar.markdown("---")
 st.sidebar.header("3. Base Bearing Model & Load Range")
 P_max_user = st.sidebar.number_input("Max Head Load P_max (kN):", min_value=100.0, max_value=50000.0, value=4500.0, step=100.0)
 
@@ -652,18 +623,28 @@ base_model_type = st.sidebar.radio(
     ("Hyperbolic (Classic Load Test)", "Parabolic (B * sqrt(w))", "Custom Load Test Table"),
 )
 
-B_parab, q_ult_hyp, k_init_hyp = 1500.0, 5000.0, 200000.0
+if "hcc_q_ult" not in st.session_state:
+    st.session_state["hcc_q_ult"] = 5000.0
+if "hcc_k_init" not in st.session_state:
+    st.session_state["hcc_k_init"] = 200000.0
+if "hcc_B_parab" not in st.session_state:
+    st.session_state["hcc_B_parab"] = 1500.0
+
+B_parab = st.session_state["hcc_B_parab"]
+q_ult_hyp = st.session_state["hcc_q_ult"]
+k_init_hyp = st.session_state["hcc_k_init"]
 base_rows = ((0.0, 0.0), (2.0, 220.0), (5.0, 460.0), (10.0, 750.0), (20.0, 1080.0), (40.0, 1380.0), (80.0, 1550.0))
 default_base_table = pd.DataFrame.from_records(base_rows, columns=("Base Settlement (mm)", "Base Load (kN)"))
 
 if base_model_type == "Hyperbolic (Classic Load Test)":
-    q_ult_hyp = st.sidebar.number_input("Ultimate Base Stress q_ult (kPa)", value=5000.0, step=250.0)
-    k_init_hyp = st.sidebar.number_input("Initial Base Stiffness k_init (kPa/m)", value=200000.0, step=10000.0)
+    q_ult_hyp = st.sidebar.number_input("Ultimate Base Stress q_ult (kPa)", key="hcc_q_ult", step=250.0)
+    k_init_hyp = st.sidebar.number_input("Initial Base Stiffness k_init (kPa/m)", key="hcc_k_init", step=10000.0)
 elif base_model_type == "Parabolic (B * sqrt(w))":
-    B_parab = st.sidebar.number_input("Parabolic Base Factor B (kN/m^0.5)", value=1500.0, step=100.0)
+    B_parab = st.sidebar.number_input("Parabolic Base Factor B (kN/m^0.5)", key="hcc_B_parab", step=100.0)
 else:
     st.sidebar.write("Edit Base Load Test Table:")
     default_base_table = st.sidebar.data_editor(default_base_table, num_rows="dynamic", hide_index=True)
+
 
 st.subheader("1. Soil Profile & Layer Thickness Table (Editable)")
 
@@ -735,14 +716,140 @@ if len(edited_df) > 0:
 full_soil_df = st.session_state["hcc_layers_df"].copy().reset_index(drop=True)
 layers_df = slice_layers_to_pile_length(full_soil_df, L_pile)
 
-with st.expander("Optional: Field Load Test Data for Comparison on Graph"):
-    field_rows = ((0.0, 0.0), (500.0, 1.4), (1000.0, 3.8), (1500.0, 8.2), (2000.0, 16.5))
-    field_test_df = st.data_editor(
-        pd.DataFrame.from_records(field_rows, columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)")),
+if "hcc_field_test_df" not in st.session_state:
+    st.session_state["hcc_field_test_df"] = pd.DataFrame.from_records(
+        ((0.0, 0.0), (500.0, 1.4), (1000.0, 3.8), (1500.0, 8.2), (2000.0, 16.5)),
+        columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)"),
+    )
+
+if work_mode == "Mode 1: Forward Prediction (Lab & Pressuremeter Data)":
+    field_test_df = pd.DataFrame(columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)"))
+
+elif work_mode == "Mode 2: Field Load Test Comparison & Verification":
+    st.markdown("### Field Load Test Data (Verification Against Calculated Curve)")
+    st.caption("Enter measured field load-settlement points below to overlay on the model curve.")
+    st.session_state["hcc_field_test_df"] = st.data_editor(
+        st.session_state["hcc_field_test_df"],
         num_rows="dynamic",
         use_container_width=True,
         hide_index=True,
+        key="hcc_field_editor_mode2",
     )
+    field_test_df = st.session_state["hcc_field_test_df"].copy()
+
+else:
+    st.markdown("### Mode 3: Back-Analysis & Site Calibration (Known Stratigraphy & Constricted Pile Properties)")
+    st.info(
+        "Methodology: Using the known borehole stratigraphy, laboratory direct shear laws (δ_peak -> δ_res), "
+        "and test pile geometry (D_out, t_wall, D_open, L_test), this module calibrates site-specific lateral stress (λ_σ) "
+        "and base resistance (λ_base) against field load test measurements, then saves the calibrated profile for new design piles."
+    )
+    ba_c1, ba_c2, ba_c3, ba_c4, ba_c5 = st.columns(5)
+    with ba_c1:
+        D_test_ba = st.number_input("Test D_out (m):", min_value=0.2, max_value=3.0, value=float(D_out), step=0.05)
+    with ba_c2:
+        t_test_mm_ba = st.number_input("Test t_wall (mm):", min_value=2.0, max_value=500.0, value=float(t_wall_mm), step=1.0)
+    with ba_c3:
+        D_open_test_ba = st.number_input("Test D_open (m):", min_value=0.0, max_value=3.0, value=float(D_open_toe), step=0.02)
+    with ba_c4:
+        L_test_ba = st.number_input("Test Length L (m):", min_value=1.0, max_value=100.0, value=float(L_pile), step=0.5)
+    with ba_c5:
+        cal_base_opt = st.checkbox("Calibrate Base (λ_base)", value=True)
+
+    st.session_state["hcc_field_test_df"] = st.data_editor(
+        st.session_state["hcc_field_test_df"],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="hcc_field_editor_mode3",
+    )
+    field_test_df = st.session_state["hcc_field_test_df"].copy()
+
+    if st.button("Run Constricted Pile Back-Analysis Calibration", type="primary"):
+        clean_ba = field_test_df.dropna().copy()
+        clean_ba = clean_ba[clean_ba["Measured Head Load P0 (kN)"] > 0]
+        test_layers_ba = slice_layers_to_pile_length(full_soil_df, L_test_ba)
+
+        if len(clean_ba) == 0 or len(test_layers_ba) == 0:
+            st.warning("Please enter at least one positive field load-settlement point and ensure soil layers exist.")
+        else:
+            p_meas = clean_ba["Measured Head Load P0 (kN)"].values.astype(float)
+            w_meas = clean_ba["Measured Head Settlement w0 (mm)"].values.astype(float)
+            t_w_m = t_test_mm_ba / 1000.0
+
+            def _score_hcc_pair(ls_val, lb_val, p_lim_pre):
+                df_try = test_layers_ba.copy()
+                df_try["Initial Pressuremeter σ'h (kPa)"] = test_layers_ba["Initial Pressuremeter σ'h (kPa)"] * ls_val
+                err_sq = 0.0
+                for pm, wm in zip(p_meas, w_meas):
+                    if pm <= p_lim_pre:
+                        res_p = run_constricted_partial(df_try, E, D_test_ba, t_w_m, D_open_test_ba, plug_mode, H_plug, pm)
+                        w_pred = float(res_p[1].item(0) * 1000.0)
+                    else:
+                        lw, hw = 0.0, 0.12
+                        for _ in range(28):
+                            mw = 0.5 * (lw + hw)
+                            rt = run_constricted_from_base(
+                                df_try, E, D_test_ba, t_w_m, D_open_test_ba, plug_mode, H_plug, mw,
+                                base_model_type, B_parab * lb_val, q_ult_hyp * lb_val, k_init_hyp * lb_val, default_base_table
+                            )
+                            if float(rt[4].item(0)) < pm:
+                                lw = mw
+                            else:
+                                hw = mw
+                        rf = run_constricted_from_base(
+                            df_try, E, D_test_ba, t_w_m, D_open_test_ba, plug_mode, H_plug, 0.5 * (lw + hw),
+                            base_model_type, B_parab * lb_val, q_ult_hyp * lb_val, k_init_hyp * lb_val, default_base_table
+                        )
+                        p_ach = float(rf[4].item(0))
+                        w_pred = float(rf[1].item(0) * 1000.0) + (0.15 * (pm - p_ach) if pm > p_ach + 5.0 else 0.0)
+                    err_sq += (w_pred - wm) ** 2
+                return float(np.sqrt(err_sq / len(p_meas)))
+
+            best_err = 1e18
+            best_lam_s = 1.0
+            best_lam_b = 1.0
+            b_grid = np.linspace(0.4, 2.0, 17) if cal_base_opt else [1.0]
+
+            for ls in np.linspace(0.4, 2.0, 17):
+                df_s = test_layers_ba.copy()
+                df_s["Initial Pressuremeter σ'h (kPa)"] = test_layers_ba["Initial Pressuremeter σ'h (kPa)"] * ls
+                p_lim_s = find_max_constricted_load_zero_base(df_s, E, D_test_ba, t_w_m, D_open_test_ba, plug_mode, H_plug)
+                for lb in b_grid:
+                    err_v = _score_hcc_pair(float(ls), float(lb), p_lim_s)
+                    if err_v < best_err:
+                        best_err = err_v
+                        best_lam_s = float(ls)
+                        best_lam_b = float(lb)
+
+            cal_full_df = full_soil_df.copy()
+            cal_full_df["Initial Pressuremeter σ'h (kPa)"] = (cal_full_df["Initial Pressuremeter σ'h (kPa)"] * best_lam_s).round(1)
+            st.session_state["hcc_ba_result"] = {
+                "lam_s": best_lam_s,
+                "lam_b": best_lam_b,
+                "rmse": best_err,
+                "cal_df": cal_full_df,
+                "D_test": D_test_ba,
+                "L_test": L_test_ba,
+            }
+
+    if "hcc_ba_result" in st.session_state:
+        ba_res = st.session_state["hcc_ba_result"]
+        st.success(
+            f"Back-Analysis Complete (Test Pile D_out={ba_res['D_test']}m, L={ba_res['L_test']}m): "
+            f"Calibrated Lateral Stress Factor λ_σ = {ba_res['lam_s']:.3f} | "
+            f"Base Resistance Factor λ_base = {ba_res['lam_b']:.3f} | "
+            f"Fit RMSE = {ba_res['rmse']:.2f} mm"
+        )
+        st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
+        if st.button("Save & Apply Calibrated Site Profile (Shaft + Base) to Active Design"):
+            st.session_state["hcc_layers_df"] = ba_res["cal_df"].copy()
+            lb_val = ba_res["lam_b"]
+            st.session_state["hcc_q_ult"] = round(float(st.session_state["hcc_q_ult"]) * lb_val, 1)
+            st.session_state["hcc_k_init"] = round(float(st.session_state["hcc_k_init"]) * lb_val, 1)
+            st.session_state["hcc_B_parab"] = round(float(st.session_state["hcc_B_parab"]) * lb_val, 1)
+            st.rerun()
+
 if len(layers_df) > 0:
     P_threshold_zero_toe = find_max_constricted_load_zero_base(layers_df, E, D_out, t_wall, D_open_toe, plug_mode, H_plug)
     P0_list, w0_tot_list, w0_el_list, w0_fr_list, Pbase_list, cum_fric_list = [], [], [], [], [], []
@@ -1164,7 +1271,15 @@ if len(layers_df) > 0:
             ("Mobilized Base Load P_base (kN)", f"{P_base_eval:,.1f}"),
             ("Total Head Settlement w0 (mm)", f"{w0_tot_eval:.2f}"),
             ("Ultimate Capacity P_ult (kN)", f"{peak_capacity:,.1f}"),
+                        ("Ultimate Capacity P_ult (kN)", f"{peak_capacity:,.1f}"),
+            (
+                "Back-Analysis Site Calibration",
+                f"λ_σ = {st.session_state['hcc_ba_result']['lam_s']:.3f}, λ_base = {st.session_state['hcc_ba_result']['lam_b']:.3f} (RMSE={st.session_state['hcc_ba_result']['rmse']:.2f} mm)"
+                if "hcc_ba_result" in st.session_state
+                else "Not Applied (Initial Lab/Pressuremeter Data)",
+            ),
         )
+
         summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
         summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
 
