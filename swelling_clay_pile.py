@@ -44,6 +44,19 @@ st.subheader("Select Analysis Workflow Mode")
 work_mode = st.radio(
     "Workflow Mode:",
     (
+        "Mode 1: Forward Prediction (Lab Swell & Wetting Front Data)",
+        "Mode 2: Field Heave Monitoring Comparison & Verification",
+        "Mode 3: Back-Analysis & Site Calibration (Test Pile -> Design Pile)",
+    ),
+    horizontal=True,
+    label_visibility="collapsed",
+)
+st.markdown("---")
+
+st.subheader("Select Analysis Workflow Mode")
+work_mode = st.radio(
+    "Workflow Mode:",
+    (
         "Mode 1: Forward Prediction (Lab, Swelling & Pressuremeter Data)",
         "Mode 2: Field Load Test Comparison & Verification",
         "Mode 3: Back-Analysis & Site Calibration (Test Pile -> Design Pile)",
@@ -624,6 +637,115 @@ if len(edited_df) > 0:
 
 full_soil_df = st.session_state["sw_layers_df"].copy().reset_index(drop=True)
 layers_df = slice_layers_to_pile_length(full_soil_df, L_pile)
+if "sw_field_df" not in st.session_state:
+    st.session_state["sw_field_df"] = pd.DataFrame.from_records(
+        ((1.0, 2.5), (2.0, 6.0), (3.0, 10.5), (4.5, 16.0), (6.0, 20.5)),
+        columns=("Measured Wetting Depth z_wet (m)", "Measured Pile Head Heave w0 (mm)"),
+    )
+
+if work_mode == "Mode 1: Forward Prediction (Lab Swell & Wetting Front Data)":
+    field_heave_df = pd.DataFrame(columns=("Measured Wetting Depth z_wet (m)", "Measured Pile Head Heave w0 (mm)"))
+
+elif work_mode == "Mode 2: Field Heave Monitoring Comparison & Verification":
+    st.markdown("### Field Heave Monitoring Data (Verification Against Calculated Curve)")
+    st.caption("Enter measured wetting front depths and pile head heave values below to compare on the 10-stage chart.")
+    st.session_state["sw_field_df"] = st.data_editor(
+        st.session_state["sw_field_df"],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="sw_field_editor_mode2",
+    )
+    field_heave_df = st.session_state["sw_field_df"].copy()
+
+else:
+    st.markdown("### Mode 3: Back-Analysis & Site Calibration (Known Stratigraphy & Pile Geometry)")
+    st.info(
+        "Methodology: Using the known borehole stratigraphy, laboratory direct shear parameters, "
+        "and test pile geometry (D_test, L_test, z_sleeve_test), this module calibrates the site swell factor (λ_swell) "
+        "against field heave measurements, then applies the calibrated profile to your new design pile."
+    )
+    ba_c1, ba_c2, ba_c3, ba_c4 = st.columns(4)
+    with ba_c1:
+        D_test_ba = st.number_input("Test Pile Diameter D_test (m):", min_value=0.2, max_value=3.0, value=float(D), step=0.05)
+    with ba_c2:
+        L_test_ba = st.number_input("Test Pile Length L_test (m):", min_value=2.0, max_value=100.0, value=float(L_pile), step=0.5)
+    with ba_c3:
+        z_sl_test_ba = st.number_input("Test Sleeve Length z_sleeve (m):", min_value=0.0, max_value=float(L_test_ba), value=min(float(z_sleeve), float(L_test_ba)), step=0.5)
+    with ba_c4:
+        moist_test_ba = st.number_input("Test Saturation (%):", min_value=10, max_value=100, value=80, step=5)
+
+    st.session_state["sw_field_df"] = st.data_editor(
+        st.session_state["sw_field_df"],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="sw_field_editor_mode3",
+    )
+    field_heave_df = st.session_state["sw_field_df"].copy()
+
+    if st.button("Run Swelling Pile Back-Analysis Calibration", type="primary"):
+        clean_ba = field_heave_df.dropna().copy()
+        clean_ba = clean_ba[clean_ba["Measured Wetting Depth z_wet (m)"] > 0]
+        test_layers_ba = slice_layers_to_pile_length(full_soil_df, L_test_ba)
+
+        if len(clean_ba) == 0 or len(test_layers_ba) == 0:
+            st.warning("Please enter at least one positive field wetting-heave measurement.")
+        else:
+            zw_meas = clean_ba["Measured Wetting Depth z_wet (m)"].values.astype(float)
+            w0_meas = clean_ba["Measured Pile Head Heave w0 (mm)"].values.astype(float)
+
+            def _score_lam_sw(l_sw):
+                df_try = test_layers_ba.copy()
+                df_try["Max Free Swell Δh_max (mm)"] = test_layers_ba["Max Free Swell Δh_max (mm)"] * l_sw
+                df_try["Max Swell Pressure σ_swell (kPa)"] = test_layers_ba["Max Swell Pressure σ_swell (kPa)"] * l_sw
+                err_sq = 0.0
+                for zw_v, w0_v in zip(zw_meas, w0_meas):
+                    m_try = build_swell_mesh(df_try, float(zw_v), z_sl_test_ba)
+                    r_try = solve_swelling_pile_equilibrium(
+                        m_try, E, D_test_ba, gamma_pile, P0_service, float(zw_v), z_sl_test_ba, moist_test_ba / 100.0
+                    )
+                    w0_pred = float(r_try["w_pile"].item(0) * 1000.0)
+                    err_sq += (w0_pred - w0_v) ** 2
+                return float(np.sqrt(err_sq / len(zw_meas)))
+
+            best_lam_sw = 1.0
+            best_err = 1e18
+            for l_cand in np.linspace(0.4, 2.0, 17):
+                e_val = _score_lam_sw(float(l_cand))
+                if e_val < best_err:
+                    best_err = e_val
+                    best_lam_sw = float(l_cand)
+            for l_cand in np.linspace(max(0.3, best_lam_sw - 0.1), min(2.5, best_lam_sw + 0.1), 17):
+                e_val = _score_lam_sw(float(l_cand))
+                if e_val < best_err:
+                    best_err = e_val
+                    best_lam_sw = float(l_cand)
+
+            cal_full_df = full_soil_df.copy()
+            cal_full_df["Max Free Swell Δh_max (mm)"] = (cal_full_df["Max Free Swell Δh_max (mm)"] * best_lam_sw).round(2)
+            cal_full_df["Max Swell Pressure σ_swell (kPa)"] = (cal_full_df["Max Swell Pressure σ_swell (kPa)"] * best_lam_sw).round(1)
+
+            st.session_state["sw_ba_result"] = {
+                "lam_sw": best_lam_sw,
+                "rmse": best_err,
+                "cal_df": cal_full_df,
+                "D_test": D_test_ba,
+                "L_test": L_test_ba,
+            }
+
+    if "sw_ba_result" in st.session_state:
+        ba_res = st.session_state["sw_ba_result"]
+        st.success(
+            f"Back-Analysis Complete (Test Pile D={ba_res['D_test']}m, L={ba_res['L_test']}m) | "
+            f"Calibrated Site Swell Factor λ_swell = {ba_res['lam_sw']:.3f} | "
+            f"Fit RMSE = {ba_res['rmse']:.2f} mm"
+        )
+        st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
+        if st.button("Save & Apply Calibrated Swelling Profile to Active Design Table"):
+            st.session_state["sw_layers_df"] = ba_res["cal_df"].copy()
+            st.rerun()
+
 if len(layers_df) > 0:
     st.markdown("---")
     st.subheader("2. Top-Down Wetting Front & Moisture/Time Progression")
@@ -730,7 +852,7 @@ if len(layers_df) > 0:
     run_wet_sim = st.button("Run 10-Stage Top-Down Wetting Progression (0 to L)", type="primary")
     fig_wet10_for_excel = None
 
-    if run_wet_sim or "sim_sw10_df" in st.session_state:
+        if run_wet_sim or "sim_sw10_df" in st.session_state or work_mode != "Mode 1: Forward Prediction (Lab Swell & Wetting Front Data)":
         wet_depths = np.linspace(0.0, float(L_pile), 11)
         sim_rows = []
         for idx_w, zw_val in enumerate(wet_depths):
@@ -767,6 +889,24 @@ if len(layers_df) > 0:
             markersize=7,
             label="Pile Head Heave w0 (mm)",
         )
+                    clean_fh = field_heave_df.dropna().copy()
+        if len(clean_fh) > 0:
+            zw_f = clean_fh["Measured Wetting Depth z_wet (m)"].values.astype(float)
+            w0_f = clean_fh["Measured Pile Head Heave w0 (mm)"].values.astype(float)
+            l_wf = ax_w10.plot(
+                zw_f,
+                w0_f,
+                "D",
+                color="#27ae60",
+                markersize=8,
+                markeredgecolor="black",
+                label="Measured Field Heave w0 (mm)",
+            )
+            l_w1 = l_w1 + l_wf
+            w0_interp = np.interp(zw_f, sim_sw10_df["Wetting Depth z_wet (m)"].values, sim_sw10_df["Pile Head Heave w0 (mm)"].values)
+            rmse_f = float(np.sqrt(np.mean((w0_interp - w0_f) ** 2)))
+            st.info(f"Field Heave Verification Fit RMSE = {rmse_f:.2f} mm across {len(clean_fh)} field points.")
+
         ax_w10_t = ax_w10.twinx()
         l_w2 = ax_w10_t.plot(
             sim_sw10_df["Wetting Depth z_wet (m)"],
@@ -884,6 +1024,12 @@ if len(layers_df) > 0:
             ("Max Induced Tension T_max (kN)", f"{max_tension_kN:,.1f}"),
             ("Total Uplift Pull Force (kN)", f"{total_uplift_pull:,.1f}"),
             ("Total Anchor Hold Force (kN)", f"{total_anchor_hold:,.1f}"),
+                        (
+                "Back-Analysis Site Calibration",
+                f"λ_swell = {st.session_state['sw_ba_result']['lam_sw']:.3f} (RMSE = {st.session_state['sw_ba_result']['rmse']:.2f} mm)"
+                if "sw_ba_result" in st.session_state
+                else "Not Applied (Initial Lab Swell Data)",
+            ),
         )
         summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
         summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
