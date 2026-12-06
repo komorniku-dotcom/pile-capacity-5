@@ -786,7 +786,7 @@ if clay_intrusion and D_open_eff > 1e-4:
     )
 lower_sand_plug = st.sidebar.checkbox("Lower Sand Plug Below z_plug (Compacted)", value=True)
 
-    st.sidebar.markdown("---")
+st.sidebar.markdown("---")
 st.sidebar.header("2. Soil Profile Preset")
 soil_preset = st.sidebar.selectbox(
     "Soil Profile Preset",
