@@ -40,6 +40,18 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.markdown("---")
+st.subheader("Select Analysis Workflow Mode")
+work_mode = st.radio(
+    "Workflow Mode:",
+    (
+        "Mode 1: Forward Prediction (Lab, Swelling & Pressuremeter Data)",
+        "Mode 2: Field Load Test Comparison & Verification",
+        "Mode 3: Back-Analysis & Site Calibration (Test Pile -> Design Pile)",
+    ),
+    horizontal=True,
+    label_visibility="collapsed",
+)
+st.markdown("---")
 
 SOIL_COLORS = {
     "Swelling Clay (High)": "#e6b0aa",
