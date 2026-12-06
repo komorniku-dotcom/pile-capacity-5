@@ -613,10 +613,47 @@ D_in_shaft, D_open_eff, A_gross, A_wall_shaft, A_open_toe, A_toe_bearing, U_out,
 st.sidebar.caption(
     f"D_in = {D_in_shaft:.3f} m | D_open = {D_open_eff:.3f} m | Toe Closure = {closure_ratio:.1f}% (A_bearing = {A_toe_bearing:.4f} m²)"
 )
+st.sidebar.markdown("---")
+st.sidebar.header("2. Internal Soil Plug Condition")
+plug_mode = st.sidebar.selectbox(
+    "Plug Behavior at Constricted Toe",
+    (
+        "Open Aperture (Soil Plug)",
+        "Open Aperture (Unplugged / No Plug Resistance)",
+        "Closed Plate (100% Sealed)",
+    ),
+)
+H_plug = 0.0
+if plug_mode == "Open Aperture (Soil Plug)" and D_open_eff > 1e-4:
+    H_plug = st.sidebar.number_input(
+        "Internal Soil Plug Height H_plug (m from toe):",
+        min_value=0.0,
+        max_value=float(L_pile),
+        value=min(6.0, float(L_pile)),
+        step=0.5,
+    )
+
+soil_preset = st.sidebar.selectbox(
+    "Soil Profile Preset",
+    (
+        "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)",
+        "Soil Over Rock Socket (Clay, Marl, Chalk, Limestone)",
+        "Dense Sand",
+        "Loose Sand",
+        "Clay",
+        "Marl",
+        "Silt",
+        "Chalk",
+        "Soft Limestone",
+        "Hard Limestone / Dolomite",
+    ),
+)
+
 preset_key = f"{pile_mat}_{soil_preset}"
 if "hcc_layers_df" not in st.session_state or st.session_state.get("hcc_preset_key") != preset_key:
     st.session_state["hcc_layers_df"] = build_layered_profile_df(soil_preset, pile_mat)
     st.session_state["hcc_preset_key"] = preset_key
+
 
 st.sidebar.markdown("---")
 st.sidebar.header("3. Base Bearing Model & Load Range")
