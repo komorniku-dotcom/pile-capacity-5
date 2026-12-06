@@ -4,10 +4,14 @@ st.set_page_config(page_title="Prof. Uri Komornik - Geomechanical Pile Suite", l
 
 st.markdown(
     """
-    <style>
-    html, body, [class*="css"], .stApp, h1, h2, h3, h4, p, label, button, div, span, td, th {
+       <style>
+    html, body, [class*="css"], .stApp, h1, h2, h3, h4, p, label, button, div, td, th {
         font-family: 'Times New Roman', Times, serif !important;
     }
+    [data-testid="stIconMaterial"], .material-symbols-rounded {
+        font-family: 'Material Symbols Rounded' !important;
+    }
+
     .hero-name {
         color: #2e86c1;
         font-size: 32px;
