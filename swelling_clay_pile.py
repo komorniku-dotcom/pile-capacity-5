@@ -852,7 +852,7 @@ if len(layers_df) > 0:
     run_wet_sim = st.button("Run 10-Stage Top-Down Wetting Progression (0 to L)", type="primary")
     fig_wet10_for_excel = None
 
-        if run_wet_sim or "sim_sw10_df" in st.session_state or work_mode != "Mode 1: Forward Prediction (Lab Swell & Wetting Front Data)":
+    if run_wet_sim or "sim_sw10_df" in st.session_state or work_mode != "Mode 1: Forward Prediction (Lab Swell & Wetting Front Data)":
         wet_depths = np.linspace(0.0, float(L_pile), 11)
         sim_rows = []
         for idx_w, zw_val in enumerate(wet_depths):
