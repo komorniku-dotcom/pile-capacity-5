@@ -488,18 +488,28 @@ base_model_type = st.sidebar.radio(
     ("Hyperbolic (Classic Load Test)", "Parabolic (B * sqrt(w))", "Custom Load Test Table"),
 )
 
-B_parab, q_ult_hyp, k_init_hyp = 1500.0, 3500.0, 150000.0
+if "sc_q_ult" not in st.session_state:
+    st.session_state["sc_q_ult"] = 3500.0
+if "sc_k_init" not in st.session_state:
+    st.session_state["sc_k_init"] = 150000.0
+if "sc_B_parab" not in st.session_state:
+    st.session_state["sc_B_parab"] = 1500.0
+
+B_parab = st.session_state["sc_B_parab"]
+q_ult_hyp = st.session_state["sc_q_ult"]
+k_init_hyp = st.session_state["sc_k_init"]
 base_rows = ((0.0, 0.0), (2.0, 180.0), (5.0, 380.0), (10.0, 620.0), (20.0, 900.0), (40.0, 1150.0), (80.0, 1300.0))
 default_base_table = pd.DataFrame.from_records(base_rows, columns=("Base Settlement (mm)", "Base Load (kN)"))
 
 if base_model_type == "Hyperbolic (Classic Load Test)":
-    q_ult_hyp = st.sidebar.number_input("Ultimate Base Stress q_ult (kPa)", value=3500.0, step=250.0)
-    k_init_hyp = st.sidebar.number_input("Initial Base Stiffness k_init (kPa/m)", value=150000.0, step=10000.0)
+    q_ult_hyp = st.sidebar.number_input("Ultimate Base Stress q_ult (kPa)", key="sc_q_ult", step=250.0)
+    k_init_hyp = st.sidebar.number_input("Initial Base Stiffness k_init (kPa/m)", key="sc_k_init", step=10000.0)
 elif base_model_type == "Parabolic (B * sqrt(w))":
-    B_parab = st.sidebar.number_input("Parabolic Base Factor B (kN/m^0.5)", value=1500.0, step=100.0)
+    B_parab = st.sidebar.number_input("Parabolic Base Factor B (kN/m^0.5)", key="sc_B_parab", step=100.0)
 else:
     st.sidebar.write("Edit Base Load Test Table:")
     default_base_table = st.sidebar.data_editor(default_base_table, num_rows="dynamic", hide_index=True)
+
 
 st.subheader("1. Soil Profile & Layer Thickness Table (Editable)")
 
@@ -698,9 +708,14 @@ else:
             f"Fit RMSE = {ba_res['rmse']:.2f} mm"
         )
         st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
-        if st.button("Save & Apply Calibrated Site Profile to Active Table (Then Change L for Design Pile)"):
+     if st.button("Save & Apply Calibrated Site Profile (Shaft + Base) to Active Design"):
             st.session_state["sc_layers_df"] = ba_res["cal_df"].copy()
+            lb_val = ba_res["lam_b"]
+            st.session_state["sc_q_ult"] = round(float(st.session_state["sc_q_ult"]) * lb_val, 1)
+            st.session_state["sc_k_init"] = round(float(st.session_state["sc_k_init"]) * lb_val, 1)
+            st.session_state["sc_B_parab"] = round(float(st.session_state["sc_B_parab"]) * lb_val, 1)
             st.rerun()
+
 
 if len(layers_df) > 0:
     F_fric_at_zero_base = find_max_friction_load_zero_base(layers_df, E, D)
@@ -1123,8 +1138,16 @@ if len(layers_df) > 0:
             ("Friction/Base Settlement (mm)", f"{w0_fr_eval:.2f}"),
             ("Base Load P_base (kN)", f"{float(P_node.item(-1)):,.1f}"),
             ("Base Stress q_base (kPa)", f"{q_base:,.1f}"),
+        
             ("Max Friction Load q_base=0 (kN)", f"{F_fric_at_zero_base:,.1f}"),
+            (
+                "Back-Analysis Site Calibration",
+                f"λ_σ = {st.session_state['ba_result']['lam_s']:.3f}, λ_base = {st.session_state['ba_result']['lam_b']:.3f} (RMSE={st.session_state['ba_result']['rmse']:.2f} mm)"
+                if "ba_result" in st.session_state
+                else "Not Applied (Initial Lab/Pressuremeter Data)",
+            ),
         )
+
         summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
         summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
 
