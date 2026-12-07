@@ -15,7 +15,7 @@ st.sidebar.markdown(
             Prof. Uri Komornik
         </div>
         <div style="font-family:'Times New Roman', serif; font-size:12px; color:#566573;">
-            Geomechanical Pile Analysis Suite
+            Geomechanical Pile &amp; Barrette Analysis Suite
         </div>
     </div>
     """,
@@ -39,7 +39,12 @@ pages = {
     "Special Soil Conditions": [
         st.Page("swelling_clay_pile.py", title="7. Pile in Swelling Clays"),
     ],
+    "Slurry Walls & Barrettes": [
+        st.Page("barrette_compression.py", title="8. Barrette / Slurry Wall - Compression"),
+        st.Page("barrette_tension.py", title="9. Barrette / Slurry Wall - Tension / Uplift"),
+    ],
 }
 
 pg = st.navigation(pages, position="sidebar")
 pg.run()
+
