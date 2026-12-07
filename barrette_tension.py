@@ -696,10 +696,15 @@ if len(layers_df) > 0:
         )
     run_10_btn = st.button("Run 10-Step Uplift Simulation", type="primary")
     fig_10_for_excel = None
+    fig_10w_for_excel = None
+    fig_10s_for_excel = None
 
     if run_10_btn or "bt_sim_10_df" in st.session_state:
+        A_wall = B_w * L_w
         step_loads = np.linspace(0.0, sim_max_t, 11)
         sim_records = []
+        step_profiles = []
+
         for step_idx, t_req in enumerate(step_loads):
             if t_req <= T_lim_zero_base:
                 res_s = run_barrette_tension_partial(layers_df, E, B_w, L_w, gamma_wall, t_req)
@@ -714,11 +719,18 @@ if len(layers_df) > 0:
                         high_wb = mid_wb
                 res_s = run_barrette_tension_from_base(layers_df, E, B_w, L_w, gamma_wall, 0.5 * (low_wb + high_wb))
 
-            t_act = float(res_s[4][0])
-            wt_mm = float(res_s[1][0] * 1000.0)
-            we_mm = float(res_s[2][0] * 1000.0)
-            wf_mm = float(res_s[3][0] * 1000.0)
+            d_s = res_s[0]
+            wt_s = res_s[1]
+            we_s = res_s[2]
+            wf_s = res_s[3]
+            Tn_s = res_s[4]
+
+            t_act = float(Tn_s[0])
+            wt_mm = float(wt_s[0] * 1000.0)
+            we_mm = float(we_s[0] * 1000.0)
+            wf_mm = float(wf_s[0] * 1000.0)
             st_msg = "Pullout Failure!" if t_req > t_act + 5.0 else "OK"
+
             sim_records.append({
                 "Step": step_idx,
                 "Target Tension (kN)": round(float(t_req), 1),
@@ -727,6 +739,14 @@ if len(layers_df) > 0:
                 "Elastic Elong. (mm)": round(we_mm, 2),
                 "Shaft Slip (mm)": round(wf_mm, 2),
                 "Status": st_msg,
+            })
+
+            step_profiles.append({
+                "step": step_idx,
+                "T0": t_act,
+                "depths": d_s,
+                "w_mm": wt_s * 1000.0,
+                "sigma_kPa": Tn_s / A_wall,
             })
 
         st.session_state["bt_sim_10_df"] = pd.DataFrame(sim_records)
@@ -746,6 +766,80 @@ if len(layers_df) > 0:
         plt.tight_layout()
         st.pyplot(fig_10)
         fig_10_for_excel = fig_10
+
+        st.markdown("#### Depth Profiles Across All 10 Uplift Steps")
+        col_10w, col_10s = st.columns(2)
+        cmap_steps = plt.get_cmap("viridis", len(step_profiles))
+
+        with col_10w:
+            fig_10w, ax_10w = plt.subplots(figsize=(6.2, 5.2))
+            for idx_p, prof in enumerate(step_profiles):
+                ax_10w.plot(
+                    prof["w_mm"],
+                    prof["depths"],
+                    marker="o",
+                    markersize=4.5,
+                    linewidth=1.8,
+                    color=cmap_steps(idx_p),
+                    label=f"Step {prof['step']}: T0={prof['T0']:.0f} kN",
+                )
+            ax_10w.invert_yaxis()
+            ax_10w.set_xlabel("Axial Uplift w(z) [mm]", fontweight="bold", fontname="Times New Roman")
+            ax_10w.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
+            ax_10w.set_title("Uplift Displacement Along Barrette (All Steps)", fontweight="bold", fontname="Times New Roman")
+            ax_10w.grid(True, linestyle="--", alpha=0.5)
+            ax_10w.legend(fontsize=7.5, loc="lower right")
+            plt.tight_layout()
+            st.pyplot(fig_10w)
+            fig_10w_for_excel = fig_10w
+
+        with col_10s:
+            fig_10s, ax_10s = plt.subplots(figsize=(6.2, 5.2))
+            for idx_p, prof in enumerate(step_profiles):
+                ax_10s.plot(
+                    prof["sigma_kPa"],
+                    prof["depths"],
+                    marker="^",
+                    markersize=4.5,
+                    linewidth=1.8,
+                    color=cmap_steps(idx_p),
+                    label=f"Step {prof['step']}: T0={prof['T0']:.0f} kN",
+                )
+            ax_10s.invert_yaxis()
+            ax_10s.set_xlabel("Axial Tensile Stress σ(z) = T(z)/A [kPa]", fontweight="bold", fontname="Times New Roman")
+            ax_10s.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
+            ax_10s.set_title("Axial Tensile Stress Along Barrette (All Steps)", fontweight="bold", fontname="Times New Roman")
+            ax_10s.grid(True, linestyle="--", alpha=0.5)
+            ax_10s.legend(fontsize=7.5, loc="lower right")
+            plt.tight_layout()
+            st.pyplot(fig_10s)
+            fig_10s_for_excel = fig_10s
+
+    st.subheader("2C. Combined Depth Profile: Axial Tension & Uplift Along the Barrette")
+    fig_comb, ax_load = plt.subplots(figsize=(10.5, 5.0))
+    for i in range(len(layers_df)):
+        z_top, z_bot = depths[i], depths[i + 1]
+        s_type = str(layers_df.at[i, "Soil Type"]).strip()
+        ax_load.axhspan(z_top, z_bot, facecolor=SOIL_COLORS.get(s_type, "#f2f4f4"), alpha=0.35)
+
+    line1 = ax_load.plot(T_node, depths, marker="^", markersize=7, linewidth=2.6, color="#8e44ad", label="Axial Tension T(z) [kN]")
+    ax_load.set_xlabel("Axial Tension T(z) [kN]", color="#8e44ad", fontweight="bold", fontname="Times New Roman")
+    ax_load.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
+    ax_load.set_ylim(depths[-1], 0.0)
+    ax_load.set_xlim(0.0, max(float(T_node.item(0)) * 1.15, 50.0))
+    ax_load.grid(True, linestyle="--", alpha=0.45)
+
+    ax_disp = ax_load.twiny()
+    line2 = ax_disp.plot(w_total_node * 1000.0, depths, marker="o", markersize=6, linestyle="-.", linewidth=2.4, color="#1f497d", label="Uplift w(z) [mm]")
+    ax_disp.set_xlabel("Uplift w(z) [mm]", color="#1f497d", fontweight="bold", fontname="Times New Roman")
+    ax_disp.set_xlim(0.0, max(float(w_total_node.item(0)) * 1000.0 * 1.15, 1.0))
+
+    lines = line1 + line2
+    ax_load.legend(lines, [l.get_label() for l in lines], loc="lower right", fontsize=9.5)
+    ax_load.set_title(f"Tension Transfer & Uplift Distribution (T0 = {t0_eval:,.1f} kN | w0 = {w0_tot_eval:.2f} mm)", fontweight="bold", fontname="Times New Roman", pad=14)
+    plt.tight_layout()
+    st.pyplot(fig_comb)
+
 
     st.markdown("---")
     st.subheader("3. Export Full Engineering Report to Excel (Print-Ready)")
