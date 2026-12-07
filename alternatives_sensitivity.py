@@ -640,3 +640,4 @@ def render_comparison_report_builder(
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
     )
+ 
