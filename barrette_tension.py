@@ -557,7 +557,7 @@ else:
             t_meas = clean_ba["Measured Uplift Load T0 (kN)"].values.astype(float)
             w_meas = clean_ba["Measured Head Uplift w0 (mm)"].values.astype(float)
 
- def _score_bt(ls_v):
+        def _score_bt(ls_v):
             df_try = test_layers_ba.copy()
             df_try["Initial Pressuremeter σ'h (kPa)"] = test_layers_ba["Initial Pressuremeter σ'h (kPa)"] * ls_v
             t_lim = find_max_uplift_zero_base_disp(df_try, E, B_test_ba, Lw_test_ba, gamma_wall)
