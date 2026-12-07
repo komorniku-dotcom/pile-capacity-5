@@ -7,7 +7,6 @@ import streamlit as st
 from interface_lab_library import MATERIAL_PROPS, SOIL_COLORS, build_layered_profile_df, get_interface_params, render_shared_soil_toolbar
 
 st.set_page_config(page_title="Pile Geomechanical Model - Hollow Constricted", layout="wide")
-
 plt.rcParams["font.family"] = "serif"
 plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
 
