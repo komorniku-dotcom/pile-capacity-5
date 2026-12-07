@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
-from interface_lab_library import MATERIAL_PROPS, SOIL_COLORS, build_layered_profile_df, get_interface_params
+from interface_lab_library import MATERIAL_PROPS, SOIL_COLORS, build_layered_profile_df, get_interface_params, render_shared_soil_toolbar
 
 st.set_page_config(page_title="Pile Geomechanical Model - Hollow Compression", layout="wide")
 
@@ -629,7 +629,7 @@ k_base = st.sidebar.number_input("Base Stiffness k_base (kPa/m)", min_value=1000
 P_max_user = st.sidebar.number_input("Max Head Load P_max (kN):", min_value=100.0, max_value=50000.0, value=4000.0, step=100.0)
 
 st.subheader("1. Soil Profile & Layer Thickness Table (Editable)")
-
+render_shared_soil_toolbar("hc_layers_df", pile_mat)
 btn_c1, btn_c2, btn_c3, _ = st.columns([1.1, 1.2, 1.1, 2.6])
 with btn_c1:
     if st.button("+ Add Soil Layer", use_container_width=True):
