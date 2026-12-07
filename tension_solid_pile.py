@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
-from interface_lab_library import MATERIAL_PROPS, SOIL_COLORS, build_layered_profile_df, get_interface_params
+from interface_lab_library import MATERIAL_PROPS, SOIL_COLORS, build_layered_profile_df, get_interface_params, render_shared_soil_toolbar
 
 st.set_page_config(page_title="Pile Geomechanical Model - Solid Tension", layout="wide")
 
@@ -500,7 +500,7 @@ use_tension_factor = st.sidebar.checkbox("Optional: Apply Tension Friction Facto
 f_tension_opt = st.sidebar.slider("Tension Friction Multiplier α_t:", 0.5, 1.0, 0.8, 0.05) if use_tension_factor else 1.0
 
 st.subheader("1. Soil Profile & Layer Thickness Table (Editable)")
-
+render_shared_soil_toolbar("st_layers_df", pile_mat)
 btn_c1, btn_c2, btn_c3, _ = st.columns([1.1, 1.2, 1.1, 2.6])
 with btn_c1:
     if st.button("+ Add Soil Layer", use_container_width=True):
