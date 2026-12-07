@@ -213,45 +213,47 @@ with st.expander("General User Manual: Workflow Modes (1–3), Soil Profiles & 1
         """,
         unsafe_allow_html=True,
     )
-with st.expander("Nomenclature & Symbol Glossary (All 7 Models)", expanded=False):
+with st.expander("Nomenclature & Symbol Glossary (All 9 Models)", expanded=False):
     st.markdown(
         """
         <div style="font-family: 'Times New Roman', Times, serif; font-size: 15px; line-height: 1.55; color: #1b2631;">
-          <h4 style="color: #1f497d; font-weight: bold; margin-bottom: 6px;">1. Pile Geometry &amp; Material Properties</h4>
+          <h4 style="color: #1f497d; font-weight: bold; margin-bottom: 6px;">1. Pile &amp; Barrette Geometry &amp; Material Properties</h4>
           <ul>
             <li><strong>D</strong> [m] — Outer diameter of a solid circular pile.</li>
             <li><strong>D<sub>out</sub>, D<sub>in</sub></strong> [m] — Outer and inner diameters of a hollow tubular pile (<em>D<sub>in</sub> = D<sub>out</sub> &minus; 2t<sub>wall</sub></em>).</li>
             <li><strong>t<sub>wall</sub></strong> [mm or m] — Wall thickness of a hollow pile.</li>
             <li><strong>D<sub>open</sub></strong> [m] — Clear aperture diameter of a partially constricted pile toe / driving shoe.</li>
-            <li><strong>L</strong> [m] — Total embedded pile length.</li>
-            <li><strong>z</strong> [m] — Depth below ground surface (<em>0 &le; z &le; L</em>); <strong>&Delta;z</strong> [m] — Layer/segment thickness.</li>
-            <li><strong>A</strong> [m<sup>2</sup>] — Gross cross-sectional area of a solid pile (<em>&pi;D<sup>2</sup>/4</em>) or total closed-ended area (<em>&pi;D<sub>out</sub><sup>2</sup>/4</em>).</li>
+            <li><strong>B, L<sub>w</sub></strong> [m] — Cross-sectional width and plan length of a rectangular slurry wall element (barrette), with area <em>A = B&middot;L<sub>w</sub></em> and 4-face perimeter <em>U = 2(B + L<sub>w</sub>)</em>.</li>
+            <li><strong>L, H</strong> [m] — Total embedded length of a circular pile (<em>L</em>) or embedded depth of a rectangular barrette (<em>H</em>).</li>
+            <li><strong>z</strong> [m] — Depth below ground surface (<em>0 &le; z &le; L</em> or <em>H</em>); <strong>&Delta;z</strong> [m] — Soil layer / segment thickness.</li>
+            <li><strong>A</strong> [m<sup>2</sup>] — Gross cross-sectional area of a solid pile (<em>&pi;D<sup>2</sup>/4</em>), closed-ended hollow pile (<em>&pi;D<sub>out</sub><sup>2</sup>/4</em>), or rectangular barrette (<em>B&middot;L<sub>w</sub></em>).</li>
             <li><strong>A<sub>wall</sub>, A<sub>plug</sub></strong> [m<sup>2</sup>] — Annular wall cross-sectional area and internal soil plug cross-sectional area.</li>
-            <li><strong>U, U<sub>out</sub>, U<sub>in</sub></strong> [m] — Pile perimeter, outer shaft perimeter (<em>&pi;D<sub>out</sub></em>), and inner bore perimeter (<em>&pi;D<sub>in</sub></em>).</li>
-            <li><strong>E</strong> [kPa] — Young's elastic modulus of the pile material.</li>
-            <li><strong>&gamma;<sub>pile</sub>, &gamma;<sub>soil</sub></strong> [kN/m<sup>3</sup>] — Unit weight of the pile material and the internal soil plug.</li>
-            <li><strong>W<sub>pile</sub>, W<sub>plug</sub></strong> [kN] — Total self-weight of the pile and internal soil plug.</li>
+            <li><strong>U, U<sub>out</sub>, U<sub>in</sub></strong> [m] — Outer shaft friction perimeter (<em>&pi;D</em>, <em>&pi;D<sub>out</sub></em>, or <em>2(B + L<sub>w</sub>)</em>) and inner bore perimeter (<em>&pi;D<sub>in</sub></em>).</li>
+            <li><strong>E</strong> [kPa] — Young's elastic modulus of the foundation structural material.</li>
+            <li><strong>&gamma;<sub>pile</sub>, &gamma;<sub>wall</sub>, &gamma;<sub>soil</sub></strong> [kN/m<sup>3</sup>] — Unit weight of the pile, rectangular barrette, and internal soil plug.</li>
+            <li><strong>W<sub>pile</sub>, W<sub>wall</sub>, W<sub>plug</sub></strong> [kN] — Total self-weight of the pile, rectangular barrette, and internal soil plug.</li>
           </ul>
 
           <h4 style="color: #1f497d; font-weight: bold; margin-bottom: 6px;">2. Soil Stratigraphy, Pressuremeter &amp; Direct Shear Interface Parameters</h4>
           <ul>
             <li><strong>&sigma;'<sub>h</sub></strong> [kPa] — Initial in-situ horizontal effective stress measured by pressuremeter testing.</li>
-            <li><strong>&delta;<sub>peak</sub>, &delta;<sub>res</sub></strong> [&deg;] — Peak and residual soil–pile interface friction angles from laboratory direct shear tests.</li>
+            <li><strong>&delta;<sub>peak</sub>, &delta;<sub>res</sub></strong> [&deg;] — Peak and residual soil–structure interface friction angles from laboratory direct shear tests.</li>
             <li><strong>w<sub>peak</sub>, w<sub>res</sub></strong> [mm] — Relative interface shear displacements required to mobilize peak strength and reach residual strength.</li>
             <li><strong>&tau;(w), &tau;<sub>peak</sub>, &tau;<sub>res</sub></strong> [kPa] — Mobilized, peak (<em>&sigma;'<sub>h</sub>&middot;tan&delta;<sub>peak</sub></em>), and residual (<em>&sigma;'<sub>h</sub>&middot;tan&delta;<sub>res</sub></em>) shaft shear stresses.</li>
           </ul>
 
           <h4 style="color: #1f497d; font-weight: bold; margin-bottom: 6px;">3. Axial Loads, Base Bearing &amp; Displacements</h4>
           <ul>
-            <li><strong>P<sub>0</sub>, P<sub>max</sub></strong> [kN] — Applied compressive axial load at the pile head and maximum curve/simulation load.</li>
-            <li><strong>T<sub>0</sub>, T<sub>max</sub></strong> [kN] — Applied tensile (uplift) axial load at the pile head and maximum uplift simulation load.</li>
+            <li><strong>P<sub>0</sub>, P<sub>max</sub></strong> [kN] — Applied compressive axial load at the pile/barrette head and maximum curve/simulation load.</li>
+            <li><strong>T<sub>0</sub>, T<sub>max</sub></strong> [kN] — Applied tensile (uplift) axial load at the head and maximum uplift simulation load.</li>
             <li><strong>P(z), T(z)</strong> [kN] — Internal axial compressive or tensile force along depth <em>z</em>.</li>
+            <li><strong>&sigma;(z)</strong> [kPa] — Axial normal stress along depth <em>z</em> (<em>P(z)/A</em> or <em>T(z)/A</em>).</li>
             <li><strong>F<sub>shaft</sub>, F<sub>out</sub>, F<sub>in</sub></strong> [kN] — Mobilized shaft friction resistance (total, outer wall, and inner plug wall).</li>
-            <li><strong>P<sub>base</sub>, q<sub>base</sub></strong> [kN, kPa] — Mobilized pile toe/base load and unit base bearing stress.</li>
+            <li><strong>P<sub>base</sub>, q<sub>base</sub></strong> [kN, kPa] — Mobilized toe/base load and unit base bearing stress.</li>
             <li><strong>q<sub>ult</sub>, k<sub>init</sub></strong> [kPa, kPa/m] — Ultimate base bearing capacity and initial base stiffness in the hyperbolic base model.</li>
-            <li><strong>B</strong> [kN/m<sup>0.5</sup>] — Parabolic base resistance factor (<em>P<sub>base</sub> = B&middot;&radic;w<sub>base</sub></em>).</li>
-            <li><strong>w(z), w<sub>0</sub>, w<sub>base</sub></strong> [mm] — Total vertical displacement at depth <em>z</em>, pile head (<em>z=0</em>), and pile toe (<em>z=L</em>).</li>
-            <li><strong>w<sub>elastic</sub>, w<sub>fric</sub></strong> [mm] — Elastic axial shortening/elongation of the pile shaft and soil/base slip displacement.</li>
+            <li><strong>B<sub>parab</sub></strong> [kN/m<sup>0.5</sup>] — Parabolic base resistance factor (<em>P<sub>base</sub> = B<sub>parab</sub>&middot;&radic;w<sub>base</sub></em>).</li>
+            <li><strong>w(z), w<sub>0</sub>, w<sub>base</sub></strong> [mm] — Total vertical displacement at depth <em>z</em>, head (<em>z=0</em>), and toe (<em>z=L</em> or <em>H</em>).</li>
+            <li><strong>w<sub>elastic</sub>, w<sub>fric</sub></strong> [mm] — Elastic axial shortening/elongation of the element and soil/base slip displacement.</li>
           </ul>
 
           <h4 style="color: #1f497d; font-weight: bold; margin-bottom: 6px;">4. Hollow Pile Plugging &amp; Mid-Depth Diaphragm Parameters</h4>
