@@ -530,7 +530,7 @@ else:
 
 
 st.subheader("1. Soil Profile & Layer Thickness Table (Editable)")
-render_shared_soil_toolbar("layers_df", pile_mat)
+render_shared_soil_toolbar("sc_layers_df", pile_mat)
 btn_c1, btn_c2, btn_c3, _ = st.columns([1.1, 1.2, 1.1, 2.6])
 with btn_c1:
     if st.button("+ Add Soil Layer", use_container_width=True):
