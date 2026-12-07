@@ -562,4 +562,82 @@ batch_alt_rows = (
 )
 render_comparison_report_builder(soil_df=full_soil_df, batch_rows=batch_alt_rows)
 
- 
+def render_comparison_report_builder(
+    soil_df: pd.DataFrame = None,
+    batch_rows: list = None,
+):
+    if "project_comparison_items" not in st.session_state:
+        st.session_state["project_comparison_items"] = []
+
+    st.markdown("---")
+    st.subheader("4. Multi-Method Objective Comparison Report Builder")
+
+    c_btn1, c_btn2 = st.columns([1.5, 1.0])
+    with c_btn1:
+        if batch_rows:
+            if st.button("Add Evaluated Methods to Comparison Report", type="primary", use_container_width=True):
+                for item in batch_rows:
+                    row_copy = dict(item)
+                    if "Engineer Notes" not in row_copy:
+                        row_copy["Engineer Notes"] = ""
+                    st.session_state["project_comparison_items"].append(row_copy)
+                st.success(f"Added {len(batch_rows)} evaluated method(s) to the comparison table.")
+    with c_btn2:
+        if st.session_state["project_comparison_items"]:
+            if st.button("Clear Comparison List", use_container_width=True):
+                st.session_state["project_comparison_items"] = []
+                st.rerun()
+
+    items = st.session_state["project_comparison_items"]
+    if not items:
+        st.info("Click 'Add Evaluated Methods to Comparison Report' above to include calculation results in the unified report.")
+        return
+
+    comp_df = pd.DataFrame(items)
+    edited_comp_df = st.data_editor(
+        comp_df,
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="project_comp_report_editor",
+    )
+    st.session_state["project_comparison_items"] = edited_comp_df.to_dict(orient="records")
+
+    xl_buf = io.BytesIO()
+    with pd.ExcelWriter(xl_buf, engine="xlsxwriter") as writer:
+        wb = writer.book
+        f_title = wb.add_format({"font_name": "Times New Roman", "font_size": 14, "bold": True, "font_color": "#1F497D"})
+        f_note = wb.add_format({"font_name": "Times New Roman", "font_size": 10, "italic": True, "font_color": "#333333"})
+        f_hdr = wb.add_format({"font_name": "Times New Roman", "font_size": 11, "bold": True, "bg_color": "#D9E1F2", "border": 1, "align": "center"})
+        f_cell = wb.add_format({"font_name": "Times New Roman", "font_size": 11, "border": 1, "align": "center"})
+
+        ws1 = wb.add_worksheet("Methods_Comparison")
+        ws1.write(0, 0, "Objective Geotechnical Foundation Calculation Comparison", f_title)
+        ws1.write(1, 0, "Note: This sheet presents objective calculation results only. Foundation selection is determined solely by the designing engineer.", f_note)
+
+        start_r = 3
+        for col_i, col_name in enumerate(edited_comp_df.columns):
+            ws1.write(start_r, col_i, str(col_name), f_hdr)
+            ws1.set_column(col_i, col_i, max(16, len(str(col_name)) + 4))
+
+        for r_i, row_vals in enumerate(edited_comp_df.itertuples(index=False)):
+            for c_i, val in enumerate(row_vals):
+                ws1.write(start_r + 1 + r_i, c_i, val, f_cell)
+
+        if soil_df is not None and len(soil_df) > 0:
+            ws2 = wb.add_worksheet("Site_Soil_Profile")
+            ws2.write(0, 0, "Site Soil Stratigraphy & Pressuremeter Data", f_title)
+            for col_i, col_name in enumerate(soil_df.columns):
+                ws2.write(2, col_i, str(col_name), f_hdr)
+                ws2.set_column(col_i, col_i, max(16, len(str(col_name)) + 4))
+            for r_i, row_vals in enumerate(soil_df.itertuples(index=False)):
+                for c_i, val in enumerate(row_vals):
+                    ws2.write(3 + r_i, c_i, val, f_cell)
+
+    st.download_button(
+        label="Download Objective Methods Comparison Report (.xlsx)",
+        data=xl_buf.getvalue(),
+        file_name="Objective_Foundation_Methods_Comparison.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        use_container_width=True,
+    ) 
