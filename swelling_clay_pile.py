@@ -564,7 +564,7 @@ if "sw_layers_df" not in st.session_state or st.session_state.get("sw_preset_key
     st.session_state["sw_preset_key"] = preset_key
 
 st.subheader("1. Lab Swelling Test & Layer Parameters Table (Editable)")
-
+render_shared_soil_toolbar("sw_layers_df", pile_mat, is_swelling_model=True)
 btn_c1, btn_c2, btn_c3, _ = st.columns([1.1, 1.2, 1.1, 2.6])
 with btn_c1:
     if st.button("+ Add Soil Layer", use_container_width=True):
