@@ -201,16 +201,15 @@ def compute_full_curve(layers_df, E, A, U, P_max, base_model_type, B_parab, q_ul
             p_list.append(pa)
             w_list.append(wa)
 
-    if P_max > f_lim:
-        last_w = w_list[-1] if len(w_list) > 0 else 0.0
-        for wb in np.linspace(0.0001, 0.12, 120):
-            pa, wa = run_element_from_base(layers_df, E, A, U, wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp)
-            if wa > last_w and pa >= f_lim * 0.85:
-                p_list.append(pa)
-                w_list.append(wa)
-                last_w = wa
-            if pa >= P_max:
-                break
+    last_w = w_list[-1] if len(w_list) > 0 else 0.0
+    for wb in np.linspace(0.0001, 0.15, 160):
+        pa, wa = run_element_from_base(layers_df, E, A, U, wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp)
+        if wa > last_w and pa >= f_lim * 0.80:
+            p_list.append(pa)
+            w_list.append(wa)
+            last_w = wa
+        if pa >= P_max:
+            break
 
     return np.array(p_list), np.array(w_list), f_lim
 
