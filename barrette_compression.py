@@ -958,7 +958,7 @@ if len(layers_df) > 0:
     st.pyplot(fig_comb)
 
     st.markdown("---")
-        st.subheader("4. Export Full Engineering Report to Excel (Print-Ready)")
+    st.subheader("4. Export Full Engineering Report to Excel (Print-Ready)")
     excel_buffer = io.BytesIO()
     with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
         workbook = writer.book
