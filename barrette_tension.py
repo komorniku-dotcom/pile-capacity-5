@@ -842,7 +842,7 @@ if len(layers_df) > 0:
 
 
     st.markdown("---")
-       st.subheader("3. Export Full Engineering Report to Excel (Print-Ready)")
+    st.subheader("3. Export Full Engineering Report to Excel (Print-Ready)")
     excel_buffer = io.BytesIO()
     with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
         workbook = writer.book
