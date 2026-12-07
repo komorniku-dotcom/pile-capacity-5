@@ -868,10 +868,14 @@ if len(layers_df) > 0:
         )
     run_10_steps_btn = st.button("Run 10-Step Load Test Simulation", type="primary")
     fig_10_for_excel = None
+    fig_10w_for_excel = None
+    fig_10s_for_excel = None
 
     if run_10_steps_btn or "bc_sim_10_df" in st.session_state:
+        A_wall = B_w * L_w
         step_loads = np.linspace(0.0, sim_max_load, 11)
         sim_records = []
+        step_profiles = []
 
         for step_idx, p_req in enumerate(step_loads):
             if p_req <= F_fric_at_zero_base:
@@ -891,12 +895,18 @@ if len(layers_df) > 0:
                     layers_df, E, B_w, L_w, 0.5 * (low_wb + high_wb), base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
                 )
 
-            p_act = float(res_s[4][0])
-            wt_mm = float(res_s[1][0] * 1000.0)
-            we_mm = float(res_s[2][0] * 1000.0)
-            wf_mm = float(res_s[3][0] * 1000.0)
-            pb_kn = float(res_s[4][-1])
+            d_s = res_s[0]
+            wt_s = res_s[1]
+            we_s = res_s[2]
+            wf_s = res_s[3]
+            Pn_s = res_s[4]
             qb_s = float(res_s[11])
+
+            p_act = float(Pn_s[0])
+            wt_mm = float(wt_s[0] * 1000.0)
+            we_mm = float(we_s[0] * 1000.0)
+            wf_mm = float(wf_s[0] * 1000.0)
+            pb_kn = float(Pn_s[-1])
             st_msg = "OK (Friction)" if p_req <= F_fric_at_zero_base else ("Plunging Failure!" if p_req > p_act + 5.0 else "OK (Shaft + Base)")
 
             sim_records.append({
@@ -911,7 +921,17 @@ if len(layers_df) > 0:
                 "Status": st_msg,
             })
 
+            step_profiles.append({
+                "step": step_idx,
+                "P0": p_act,
+                "depths": d_s,
+                "w_mm": wt_s * 1000.0,
+                "sigma_kPa": Pn_s / A_wall,
+                "P_kN": Pn_s,
+            })
+
         st.session_state["bc_sim_10_df"] = pd.DataFrame(sim_records)
+        st.session_state["bc_sim_10_profiles"] = step_profiles
         sim_10_df = st.session_state["bc_sim_10_df"]
         st.dataframe(sim_10_df, use_container_width=True, hide_index=True, height=425)
 
@@ -931,6 +951,55 @@ if len(layers_df) > 0:
         plt.tight_layout()
         st.pyplot(fig_10)
         fig_10_for_excel = fig_10
+
+        st.markdown("#### Depth Profiles Across All 10 Load Steps (Including Wall Toe / Base)")
+        col_10w, col_10s = st.columns(2)
+        cmap_steps = plt.get_cmap("viridis", len(step_profiles))
+
+        with col_10w:
+            fig_10w, ax_10w = plt.subplots(figsize=(6.2, 5.2))
+            for idx_p, prof in enumerate(step_profiles):
+                ax_10w.plot(
+                    prof["w_mm"],
+                    prof["depths"],
+                    marker="o",
+                    markersize=4.5,
+                    linewidth=1.8,
+                    color=cmap_steps(idx_p),
+                    label=f"Step {prof['step']}: P0={prof['P0']:.0f} kN",
+                )
+            ax_10w.invert_yaxis()
+            ax_10w.set_xlabel("Axial Displacement w(z) [mm]", fontweight="bold", fontname="Times New Roman")
+            ax_10w.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
+            ax_10w.set_title("Displacement Along Barrette & Toe (All Load Steps)", fontweight="bold", fontname="Times New Roman")
+            ax_10w.grid(True, linestyle="--", alpha=0.5)
+            ax_10w.legend(fontsize=7.5, loc="lower right")
+            plt.tight_layout()
+            st.pyplot(fig_10w)
+            fig_10w_for_excel = fig_10w
+
+        with col_10s:
+            fig_10s, ax_10s = plt.subplots(figsize=(6.2, 5.2))
+            for idx_p, prof in enumerate(step_profiles):
+                ax_10s.plot(
+                    prof["sigma_kPa"],
+                    prof["depths"],
+                    marker="^",
+                    markersize=4.5,
+                    linewidth=1.8,
+                    color=cmap_steps(idx_p),
+                    label=f"Step {prof['step']}: P0={prof['P0']:.0f} kN",
+                )
+            ax_10s.invert_yaxis()
+            ax_10s.set_xlabel("Axial Stress σ(z) = P(z)/A [kPa]", fontweight="bold", fontname="Times New Roman")
+            ax_10s.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
+            ax_10s.set_title("Axial Stress Along Barrette & Toe (All Load Steps)", fontweight="bold", fontname="Times New Roman")
+            ax_10s.grid(True, linestyle="--", alpha=0.5)
+            ax_10s.legend(fontsize=7.5, loc="lower right")
+            plt.tight_layout()
+            st.pyplot(fig_10s)
+            fig_10s_for_excel = fig_10s
+   fig_10_for_excel = fig_10
 
     st.subheader("3. Combined Depth Profile: Axial Load & Settlement Along the Barrette")
     fig_comb, ax_load = plt.subplots(figsize=(10.5, 5.0))
@@ -1046,6 +1115,11 @@ if len(layers_df) > 0:
         chart_list = [(fig_soil, "A4", 0.62), (fig_ls, "J4", 0.62), (fig_comb, "A30", 0.62)]
         if fig_10_for_excel is not None:
             chart_list.append((fig_10_for_excel, "A56", 0.62))
+        if fig_10w_for_excel is not None:
+            chart_list.append((fig_10w_for_excel, "A82", 0.62))
+        if fig_10s_for_excel is not None:
+            chart_list.append((fig_10s_for_excel, "J82", 0.62))
+
         for idx_c, (fig_obj, cell_pos, scale_val) in enumerate(chart_list):
             img_buf = io.BytesIO()
             fig_obj.savefig(img_buf, format="png", dpi=180, bbox_inches="tight")
