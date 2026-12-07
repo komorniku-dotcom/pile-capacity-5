@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from interface_lab_library import MATERIAL_PROPS, SOIL_COLORS, build_layered_profile_df, get_interface_params
-
+from interface_lab_library import MATERIAL_PROPS, SOIL_COLORS, build_layered_profile_df, get_interface_params, render_shared_soil_toolbar
 st.set_page_config(page_title="Foundation Alternatives & Sensitivity Analysis", layout="wide")
 
 plt.rcParams["font.family"] = "serif"
@@ -300,6 +300,7 @@ if "alt_layers_df" not in st.session_state or st.session_state.get("alt_preset_k
     st.session_state["alt_preset_key"] = preset_key
 
 st.subheader("1. Shared Site Soil Profile (Applied Across All Alternatives & Sweeps)")
+render_shared_soil_toolbar("alt_layers_df", mat_name)
 edited_df = st.data_editor(
     st.session_state["alt_layers_df"],
     num_rows="dynamic",
