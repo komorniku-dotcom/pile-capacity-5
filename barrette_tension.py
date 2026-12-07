@@ -557,49 +557,49 @@ else:
             t_meas = clean_ba["Measured Uplift Load T0 (kN)"].values.astype(float)
             w_meas = clean_ba["Measured Head Uplift w0 (mm)"].values.astype(float)
 
-            def _score_bt(ls_v):
-                df_try = test_layers_ba.copy()
-                df_try["Initial Pressuremeter σ'h (kPa)"] = test_layers_ba["Initial Pressuremeter σ'h (kPa)"] * ls_v
-                t_lim = find_max_uplift_zero_base_disp(df_try, E, B_test_ba, Lw_test_ba, gamma_wall)
-                err_sq = 0.0
-                for tm, wm in zip(t_meas, w_meas):
-                    if tm <= t_lim:
-                        res_p = run_barrette_tension_partial(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, tm)
-                        w_pred = float(res_p[1].item(0) * 1000.0)
-                    else:
-                        lw, hw = 0.0, 0.08
-                        for _ in range(28):
-                            mw = 0.5 * (lw + hw)
-                            res_m = run_barrette_tension_from_base(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, mw)
-                    if float(res_m[4].item(0)) < tm:
-                        lw = mw
-                    else:
-                        hw = mw
-                res_f = run_barrette_tension_from_base(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, 0.5 * (lw + hw))
-                w_pred = float(res_f[1].item(0)) * 1000.0
-            err_sq += (w_pred - wm) ** 2
-        return err_sq
+        def _score_bt(ls_v):
+            df_try = test_layers_ba.copy()
+            df_try["Initial Pressuremeter σ'h (kPa)"] = test_layers_ba["Initial Pressuremeter σ'h (kPa)"] * ls_v
+            t_lim = find_max_uplift_zero_base_disp(df_try, E, B_test_ba, Lw_test_ba, gamma_wall)
+            err_sq = 0.0
+            for tm, wm in zip(t_meas, w_meas):
+                if tm <= t_lim:
+                    res_p = run_barrette_tension_partial(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, tm)
+                    w_pred = float(res_p[1].item(0)) * 1000.0
+                else:
+                    lw, hw = 0.0, 0.08
+                    for _ in range(28):
+                        mw = 0.5 * (lw + hw)
+                        res_m = run_barrette_tension_from_base(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, mw)
+                        if float(res_m[4].item(0)) < tm:
+                            lw = mw
+                        else:
+                            hw = mw
+                    res_f = run_barrette_tension_from_base(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, 0.5 * (lw + hw))
+                    w_pred = float(res_f[1].item(0)) * 1000.0
+                err_sq += (w_pred - wm) ** 2
+            return err_sq
 
-    with st.spinner("Calibrating horizontal stress factor against field uplift curve..."):
-        grid_ls = np.linspace(0.4, 2.5, 43)
-        best_ls = 1.0
-        best_err = float("inf")
-        for cand_ls in grid_ls:
-            sc = _score_bt(cand_ls)
-            if sc < best_err:
-                best_err = sc
-                best_ls = float(cand_ls)
-        for fine_ls in np.linspace(max(0.2, best_ls - 0.12), min(3.0, best_ls + 0.12), 25):
-            sc = _score_bt(fine_ls)
-            if sc < best_err:
-                best_err = sc
-                best_ls = float(fine_ls)
+        with st.spinner("Calibrating horizontal stress factor against field uplift curve..."):
+            grid_ls = np.linspace(0.4, 2.5, 43)
+            best_ls = 1.0
+            best_err = float("inf")
+            for cand_ls in grid_ls:
+                sc = _score_bt(cand_ls)
+                if sc < best_err:
+                    best_err = sc
+                    best_ls = float(cand_ls)
+            for fine_ls in np.linspace(max(0.2, best_ls - 0.12), min(3.0, best_ls + 0.12), 25):
+                sc = _score_bt(fine_ls)
+                if sc < best_err:
+                    best_err = sc
+                    best_ls = float(fine_ls)
 
-    rmse_val = float(np.sqrt(best_err / len(t_meas)))
-    st.session_state["bt_cal_result"] = {
-        "lam_sig": round(best_ls, 3),
-        "rmse": round(rmse_val, 3),
-    }
+        rmse_val = float(np.sqrt(best_err / len(t_meas)))
+        st.session_state["bt_cal_result"] = {
+            "lam_sig": round(best_ls, 3),
+            "rmse": round(rmse_val, 3),
+        }
 
 if "bt_cal_result" in st.session_state:
     cal_r = st.session_state["bt_cal_result"]
@@ -615,6 +615,7 @@ if "bt_cal_result" in st.session_state:
             st.session_state["bt_layers_df"]["Initial Pressuremeter σ'h (kPa)"] * cal_r["lam_sig"]
         ).round(2)
         st.rerun()
+
 if len(layers_df) > 0:
     W_wall_total = gamma_wall * (B_w * L_w) * H_wall
     T_lim_zero_base = find_max_uplift_zero_base_disp(layers_df, E, B_w, L_w, gamma_wall)
