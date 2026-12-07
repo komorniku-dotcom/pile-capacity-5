@@ -170,32 +170,27 @@ import streamlit as st
 
 
 def render_shared_soil_toolbar(local_df_key: str, mat_name: str, is_swelling_model: bool = False):
-    """
-    Shared Soil Profile Manager & Excel Import/Export Toolbar for all models.
-    - Stores/loads 'master_soil_df' across the entire suite.
-    - Imports/exports clean Excel (.xlsx) soil profiles.
-    """
     if "master_soil_df" not in st.session_state:
         st.session_state["master_soil_df"] = st.session_state[local_df_key].copy()
 
     st.markdown(
         """
-        <div style="font-family:'Times New Roman', serif; font-size:14px; color:#1f497d; font-weight:bold; margin-bottom:4px;">
+        <div style="font-family:'Times New Roman', serif; font-size:14.5px; color:#1f497d; font-weight:bold; margin-bottom:6px;">
             Shared Site Soil Profile &amp; Excel Manager (Cross-Model Sync)
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    tb_c1, tb_c2, tb_c3, tb_c4 = st.columns([1.25, 1.25, 1.25, 1.55])
+    tb_c1, tb_c2, tb_c3, tb_c4 = st.columns([1.0, 1.0, 1.0, 1.0])
 
     with tb_c1:
-        if st.button("Save to Shared Site Profile", key=f"{local_df_key}_save_master", use_container_width=True):
+        if st.button("Save Shared Profile", key=f"{local_df_key}_save_master", use_container_width=True):
             st.session_state["master_soil_df"] = st.session_state[local_df_key].copy()
             st.success("Saved as Master Site Soil Profile for all models.")
 
     with tb_c2:
-        if st.button("Load Shared Site Profile", key=f"{local_df_key}_load_master", use_container_width=True):
+        if st.button("Load Shared Profile", key=f"{local_df_key}_load_master", use_container_width=True):
             master_copy = st.session_state["master_soil_df"].copy()
             if is_swelling_model:
                 if "Swelling Layer?" not in master_copy.columns:
@@ -226,7 +221,7 @@ def render_shared_soil_toolbar(local_df_key: str, mat_name: str, is_swelling_mod
         with pd.ExcelWriter(xl_out, engine="xlsxwriter") as writer:
             st.session_state[local_df_key].to_excel(writer, sheet_name="Soil_Profile", index=False)
         st.download_button(
-            label="Export Soil Excel (.xlsx)",
+            label="Export Soil Excel",
             data=xl_out.getvalue(),
             file_name="Site_Soil_Profile.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -235,11 +230,13 @@ def render_shared_soil_toolbar(local_df_key: str, mat_name: str, is_swelling_mod
         )
 
     with tb_c4:
+        show_imp = st.toggle("Import Soil Excel", value=False, key=f"{local_df_key}_imp_toggle")
+
+    if show_imp:
         up_file = st.file_uploader(
-            "Import Soil Excel (.xlsx)",
+            "Select Soil Profile Excel File (.xlsx):",
             type=["xlsx", "xls"],
             key=f"{local_df_key}_up_xl",
-            label_visibility="collapsed",
         )
         if up_file is not None:
             file_sig = f"{up_file.name}_{up_file.size}"
