@@ -197,7 +197,20 @@ with row3_c3:
         """,
         unsafe_allow_html=True,
     )
-
+st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
+row4_c1, row4_c2, row4_c3 = st.columns(3)
+with row4_c1:
+    st.markdown(
+        """
+        <div class="module-card">
+            <div class="module-title">10. Alternatives &amp; Sensitivity Sweep</div>
+            <div class="module-desc">
+                Direct multi-alternative foundation comparison (solid circular piles vs. rectangular barrettes) on a unified site soil profile, evaluating concrete volume efficiency (kN/m&sup3;) and parametric length/diameter sensitivity sweeps.
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 st.markdown("---")
 
