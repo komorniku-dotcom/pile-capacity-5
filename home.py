@@ -65,9 +65,9 @@ st.markdown("---")
 
 st.subheader("Analytical Modules Overview")
 
-col1, col2 = st.columns(2)
+row1_c1, row1_c2, row1_c3 = st.columns(3)
 
-with col1:
+with row1_c1:
     st.markdown(
         """
         <div class="module-card">
@@ -78,6 +78,13 @@ with col1:
                 and 10-step simulated load testing.
             </div>
         </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+with row1_c2:
+    st.markdown(
+        """
         <div class="module-card">
             <div class="module-title">2. Solid Pile — Tension / Uplift</div>
             <div class="module-desc">
@@ -85,6 +92,13 @@ with col1:
                 elastic elongation, pullout capacity evaluation, and 10-increment uplift load test simulation.
             </div>
         </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+with row1_c3:
+    st.markdown(
+        """
         <div class="module-card">
             <div class="module-title">3. Hollow Pile — Compression</div>
             <div class="module-desc">
@@ -92,6 +106,15 @@ with col1:
                 plugged vs. unplugged transition, annular wall stress, and 10-step load testing.
             </div>
         </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+row2_c1, row2_c2, row2_c3 = st.columns(3)
+
+with row2_c1:
+    st.markdown(
+        """
         <div class="module-card">
             <div class="module-title">4. Hollow Pile — Tension &amp; Soil Plug</div>
             <div class="module-desc">
@@ -103,7 +126,7 @@ with col1:
         unsafe_allow_html=True,
     )
 
-with col2:
+with row2_c2:
     st.markdown(
         """
         <div class="module-card">
@@ -113,6 +136,13 @@ with col2:
                 ratios, plugging thresholds, and nonlinear base bearing.
             </div>
         </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+with row2_c3:
+    st.markdown(
+        """
         <div class="module-card">
             <div class="module-title">6. Hollow Pile — Mid-Depth Plug &amp; Clay Intrusion</div>
             <div class="module-desc">
@@ -120,6 +150,15 @@ with col2:
                 accounting for soft clay intrusion above the plug (inner + outer friction) and lower skirt load transfer.
             </div>
         </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+row3_c1, row3_c2, row3_c3 = st.columns(3)
+
+with row3_c1:
+    st.markdown(
+        """
         <div class="module-card">
             <div class="module-title">7. Pile in Swelling Clays</div>
             <div class="module-desc">
@@ -130,6 +169,35 @@ with col2:
         """,
         unsafe_allow_html=True,
     )
+
+with row3_c2:
+    st.markdown(
+        """
+        <div class="module-card">
+            <div class="module-title">8. Slurry Wall / Barrette — Compression</div>
+            <div class="module-desc">
+                Rectangular slurry wall elements (B &times; L<sub>w</sub>) under axial compression, incorporating full
+                4-face shaft perimeter friction U = 2(B + L<sub>w</sub>), nonlinear base bearing on A = B&middot;L<sub>w</sub>, and 10-step load testing.
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+with row3_c3:
+    st.markdown(
+        """
+        <div class="module-card">
+            <div class="module-title">9. Slurry Wall / Barrette — Tension / Uplift</div>
+            <div class="module-desc">
+                Uplift and pullout resistance of rectangular barrettes accounting for 4-face shaft shear mobilization,
+                element self-weight W = &gamma;<sub>wall</sub>&middot;B&middot;L<sub>w</sub>&middot;H, and elastic elongation.
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
 
 st.markdown("---")
 
