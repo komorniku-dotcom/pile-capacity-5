@@ -43,8 +43,13 @@ pages = {
         st.Page("barrette_compression.py", title="8. Barrette / Slurry Wall - Compression"),
         st.Page("barrette_tension.py", title="9. Barrette / Slurry Wall - Tension / Uplift"),
     ],
+        "Design Optimization & Comparison": [
+        st.Page("alternatives_sensitivity.py", title="10. Alternatives & Sensitivity Sweep"),
+    ],
+
 }
 
 pg = st.navigation(pages, position="sidebar")
 pg.run()
 
+   
