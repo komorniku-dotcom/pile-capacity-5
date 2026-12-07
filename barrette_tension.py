@@ -570,6 +570,51 @@ else:
                         lw, hw = 0.0, 0.08
                         for _ in range(28):
                             mw = 0.5 * (lw + hw)
+                            res_m = run_barrette_tension_from_base(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, mw)
+                    if float(res_m[4].item(0)) < tm:
+                        lw = mw
+                    else:
+                        hw = mw
+                res_f = run_barrette_tension_from_base(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, 0.5 * (lw + hw))
+                w_pred = float(res_f[1].item(0)) * 1000.0
+            err_sq += (w_pred - wm) ** 2
+        return err_sq
+
+    with st.spinner("Calibrating horizontal stress factor against field uplift curve..."):
+        grid_ls = np.linspace(0.4, 2.5, 43)
+        best_ls = 1.0
+        best_err = float("inf")
+        for cand_ls in grid_ls:
+            sc = _score_bt(cand_ls)
+            if sc < best_err:
+                best_err = sc
+                best_ls = float(cand_ls)
+        for fine_ls in np.linspace(max(0.2, best_ls - 0.12), min(3.0, best_ls + 0.12), 25):
+            sc = _score_bt(fine_ls)
+            if sc < best_err:
+                best_err = sc
+                best_ls = float(fine_ls)
+
+    rmse_val = float(np.sqrt(best_err / len(t_meas)))
+    st.session_state["bt_cal_result"] = {
+        "lam_sig": round(best_ls, 3),
+        "rmse": round(rmse_val, 3),
+    }
+
+if "bt_cal_result" in st.session_state:
+    cal_r = st.session_state["bt_cal_result"]
+    st.success(
+        f"Calibration Complete: Optimal Horizontal Stress Factor λ_σ = {cal_r['lam_sig']:.3f}  |  RMSE = {cal_r['rmse']:.2f} mm"
+    )
+    if st.button("Save & Apply Calibrated Site Profile", key="bt_apply_cal"):
+        st.session_state["calibrated_site_profile"] = {
+            "lam_sig": cal_r["lam_sig"],
+            "lam_base": 1.0,
+        }
+        st.session_state["bt_layers_df"]["Initial Pressuremeter σ'h (kPa)"] = (
+            st.session_state["bt_layers_df"]["Initial Pressuremeter σ'h (kPa)"] * cal_r["lam_sig"]
+        ).round(2)
+        st.rerun()
 if len(layers_df) > 0:
     W_wall_total = gamma_wall * (B_w * L_w) * H_wall
     T_lim_zero_base = find_max_uplift_zero_base_disp(layers_df, E, B_w, L_w, gamma_wall)
