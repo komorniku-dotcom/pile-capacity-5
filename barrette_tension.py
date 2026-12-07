@@ -557,39 +557,35 @@ else:
             t_meas = clean_ba["Measured Uplift Load T0 (kN)"].values.astype(float)
             w_meas = clean_ba["Measured Head Uplift w0 (mm)"].values.astype(float)
 
-        def _score_bt(ls_v):
+ def _score_bt(ls_v):
             df_try = test_layers_ba.copy()
             df_try["Initial Pressuremeter σ'h (kPa)"] = test_layers_ba["Initial Pressuremeter σ'h (kPa)"] * ls_v
             t_lim = find_max_uplift_zero_base_disp(df_try, E, B_test_ba, Lw_test_ba, gamma_wall)
-            err_sq = 0.0
-            for tm, wm in zip(t_meas, w_meas):
-                if tm <= t_lim:
-                    res_p = run_barrette_tension_partial(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, tm)
-                    w_pred = float(res_p[1].item(0)) * 1000.0
-                else:
-                    lw, hw = 0.0, 0.08
-                    for _ in range(28):
-                        mw = 0.5 * (lw + hw)
-                        res_m = run_barrette_tension_from_base(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, mw)
-                        if float(res_m[4].item(0)) < tm:
-                            lw = mw
-                        else:
-                            hw = mw
-                    res_f = run_barrette_tension_from_base(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, 0.5 * (lw + hw))
-                    w_pred = float(res_f[1].item(0)) * 1000.0
-                err_sq += (w_pred - wm) ** 2
-            return err_sq
+            t_curve = [0.0]
+            w_curve = [0.0]
+            for frac in [0.25, 0.5, 0.75, 1.0]:
+                res_p = run_barrette_tension_partial(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, t_lim * frac)
+                t_curve.append(float(res_p[4].item(0)))
+                w_curve.append(float(res_p[1].item(0)) * 1000.0)
+            for wb in [0.002, 0.006, 0.015, 0.035, 0.07]:
+                res_b = run_barrette_tension_from_base(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, wb)
+                t_b = float(res_b[4].item(0))
+                w_b = float(res_b[1].item(0)) * 1000.0
+                if w_b > w_curve[-1]:
+                    t_curve.append(t_b)
+                    w_curve.append(w_b)
+            w_pred = np.interp(t_meas, t_curve, w_curve, left=0.0, right=w_curve[-1] * 1.5)
+            return float(np.sum((w_pred - w_meas) ** 2))
 
         with st.spinner("Calibrating horizontal stress factor against field uplift curve..."):
-            grid_ls = np.linspace(0.4, 2.5, 43)
             best_ls = 1.0
             best_err = float("inf")
-            for cand_ls in grid_ls:
+            for cand_ls in np.linspace(0.4, 2.4, 15):
                 sc = _score_bt(cand_ls)
                 if sc < best_err:
                     best_err = sc
                     best_ls = float(cand_ls)
-            for fine_ls in np.linspace(max(0.2, best_ls - 0.12), min(3.0, best_ls + 0.12), 25):
+            for fine_ls in np.linspace(max(0.2, best_ls - 0.15), min(3.0, best_ls + 0.15), 9):
                 sc = _score_bt(fine_ls)
                 if sc < best_err:
                     best_err = sc
