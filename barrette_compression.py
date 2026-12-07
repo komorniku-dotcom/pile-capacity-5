@@ -999,7 +999,7 @@ if len(layers_df) > 0:
             plt.tight_layout()
             st.pyplot(fig_10s)
             fig_10s_for_excel = fig_10s
-   fig_10_for_excel = fig_10
+            fig_10_for_excel = fig_10
 
     st.subheader("3. Combined Depth Profile: Axial Load & Settlement Along the Barrette")
     fig_comb, ax_load = plt.subplots(figsize=(10.5, 5.0))
