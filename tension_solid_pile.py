@@ -41,6 +41,7 @@ st.markdown(
 )
 st.markdown("---")
 st.subheader("Select Analysis Workflow Mode")
+render_shared_soil_toolbar("hc_layers_df", pile_mat)
 work_mode = st.radio(
     "Workflow Mode:",
     (
