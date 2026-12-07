@@ -164,3 +164,109 @@ def build_layered_profile_df(preset_name, material_name):
         for i in range(10)
     )
     return pd.DataFrame.from_records(rows, columns=cols)
+import io
+import pandas as pd
+import streamlit as st
+
+
+def render_shared_soil_toolbar(local_df_key: str, mat_name: str, is_swelling_model: bool = False):
+    """
+    Shared Soil Profile Manager & Excel Import/Export Toolbar for all models.
+    - Stores/loads 'master_soil_df' across the entire suite.
+    - Imports/exports clean Excel (.xlsx) soil profiles.
+    """
+    if "master_soil_df" not in st.session_state:
+        st.session_state["master_soil_df"] = st.session_state[local_df_key].copy()
+
+    st.markdown(
+        """
+        <div style="font-family:'Times New Roman', serif; font-size:14px; color:#1f497d; font-weight:bold; margin-bottom:4px;">
+            Shared Site Soil Profile &amp; Excel Manager (Cross-Model Sync)
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    tb_c1, tb_c2, tb_c3, tb_c4 = st.columns([1.25, 1.25, 1.25, 1.55])
+
+    with tb_c1:
+        if st.button("Save to Shared Site Profile", key=f"{local_df_key}_save_master", use_container_width=True):
+            st.session_state["master_soil_df"] = st.session_state[local_df_key].copy()
+            st.success("Saved as Master Site Soil Profile for all models.")
+
+    with tb_c2:
+        if st.button("Load Shared Site Profile", key=f"{local_df_key}_load_master", use_container_width=True):
+            master_copy = st.session_state["master_soil_df"].copy()
+            if is_swelling_model:
+                if "Swelling Layer?" not in master_copy.columns:
+                    master_copy["Swelling Layer?"] = master_copy["Soil Type"].astype(str).str.lower().str.contains("clay|marl")
+                if "Max Free Swell Δh_max (mm)" not in master_copy.columns:
+                    master_copy["Max Free Swell Δh_max (mm)"] = 25.0
+                if "Max Swell Pressure σ_swell (kPa)" not in master_copy.columns:
+                    master_copy["Max Swell Pressure σ_swell (kPa)"] = 150.0
+            else:
+                keep_cols = [
+                    "Layer Thickness (m)",
+                    "Bottom Depth (m)",
+                    "Soil Type",
+                    "Initial Pressuremeter σ'h (kPa)",
+                    "Peak Friction δ_peak (°)",
+                    "Peak Disp w_peak (mm)",
+                    "Residual Friction δ_res (°)",
+                    "Residual Disp w_res (mm)",
+                ]
+                avail_cols = [c for c in keep_cols if c in master_copy.columns]
+                master_copy = master_copy[avail_cols].copy()
+
+            st.session_state[local_df_key] = master_copy.reset_index(drop=True)
+            st.rerun()
+
+    with tb_c3:
+        xl_out = io.BytesIO()
+        with pd.ExcelWriter(xl_out, engine="xlsxwriter") as writer:
+            st.session_state[local_df_key].to_excel(writer, sheet_name="Soil_Profile", index=False)
+        st.download_button(
+            label="Export Soil Excel (.xlsx)",
+            data=xl_out.getvalue(),
+            file_name="Site_Soil_Profile.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key=f"{local_df_key}_dl_xl",
+            use_container_width=True,
+        )
+
+    with tb_c4:
+        up_file = st.file_uploader(
+            "Import Soil Excel (.xlsx)",
+            type=["xlsx", "xls"],
+            key=f"{local_df_key}_up_xl",
+            label_visibility="collapsed",
+        )
+        if up_file is not None:
+            file_sig = f"{up_file.name}_{up_file.size}"
+            if st.session_state.get(f"{local_df_key}_last_up") != file_sig:
+                try:
+                    imp_df = pd.read_excel(up_file)
+                    if "Layer Thickness (m)" in imp_df.columns and "Soil Type" in imp_df.columns:
+                        th_col = pd.to_numeric(imp_df["Layer Thickness (m)"], errors="coerce").fillna(1.0).clip(lower=0.05)
+                        imp_df["Layer Thickness (m)"] = th_col.round(3)
+                        imp_df["Bottom Depth (m)"] = th_col.cumsum().round(3)
+                        for idx_r in range(len(imp_df)):
+                            s_name = str(imp_df.at[idx_r, "Soil Type"]).strip()
+                            dp, wp, dr, wr = get_interface_params(mat_name, s_name)
+                            if "Peak Friction δ_peak (°)" not in imp_df.columns or pd.isna(imp_df.at[idx_r, "Peak Friction δ_peak (°)"]):
+                                imp_df.at[idx_r, "Peak Friction δ_peak (°)"] = dp
+                            if "Peak Disp w_peak (mm)" not in imp_df.columns or pd.isna(imp_df.at[idx_r, "Peak Disp w_peak (mm)"]):
+                                imp_df.at[idx_r, "Peak Disp w_peak (mm)"] = wp
+                            if "Residual Friction δ_res (°)" not in imp_df.columns or pd.isna(imp_df.at[idx_r, "Residual Friction δ_res (°)"]):
+                                imp_df.at[idx_r, "Residual Friction δ_res (°)"] = dr
+                            if "Residual Disp w_res (mm)" not in imp_df.columns or pd.isna(imp_df.at[idx_r, "Residual Disp w_res (mm)"]):
+                                imp_df.at[idx_r, "Residual Disp w_res (mm)"] = wr
+
+                        st.session_state[local_df_key] = imp_df.reset_index(drop=True)
+                        st.session_state["master_soil_df"] = imp_df.reset_index(drop=True)
+                        st.session_state[f"{local_df_key}_last_up"] = file_sig
+                        st.rerun()
+                    else:
+                        st.error("Excel must contain 'Layer Thickness (m)' and 'Soil Type' columns.")
+                except Exception as exc:
+                    st.error(f"Failed to read Excel: {exc}")
