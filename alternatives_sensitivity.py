@@ -9,7 +9,7 @@ st.set_page_config(page_title="Foundation Alternatives & Sensitivity Analysis", 
 
 plt.rcParams["font.family"] = "serif"
 plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
-
+ 
 st.markdown(
     """
     <style>
