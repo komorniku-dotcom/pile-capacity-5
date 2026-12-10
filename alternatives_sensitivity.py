@@ -443,9 +443,9 @@ with tab_alt:
         alt_img_buf.seek(0)
         st.session_state["alt_chart_png"] = alt_img_buf.getvalue()
         plt.close(fig_alt)
-        with tab_sens:
-            st.subheader("2B. Parametric Sensitivity Sweep (Element Length or Diameter/Width Optimization)")
-            s_c1, s_c2, s_c3 = st.columns(3)
+with tab_sens:
+        st.subheader("2B. Parametric Sensitivity Sweep (Element Length or Diameter/Width Optimization)")
+        s_c1, s_c2, s_c3 = st.columns(3)
     with s_c1:
         sens_elem_type = st.selectbox("Element Geometry Type:", ("Circular Pile", "Rectangular Barrette"))
         sens_param = st.selectbox("Parameter to Sweep:", ("Embedded Length: L or H (m)", "Diameter D or Width B (m)"))
@@ -453,7 +453,7 @@ with tab_alt:
         if sens_elem_type == "Circular Pile":
             fixed_dim = st.number_input("Base Pile Diameter D (m):", min_value=0.2, max_value=3.0, value=0.8, step=0.05)
             fixed_lw = 0.0
-        else:
+    else:
             fixed_dim = st.number_input("Base Barrette Width B (m):", min_value=0.3, max_value=5.0, value=1.0, step=0.1)
             fixed_lw = st.number_input("Barrette Plan Length Lw (m):", min_value=0.5, max_value=15.0, value=2.0, step=0.1)
         fixed_len = st.number_input("Base Embedded Length: L or H (m):", min_value=2.0, max_value=80.0, value=12.0, step=0.5)
@@ -471,75 +471,75 @@ with tab_alt:
             sweep_vals = np.linspace(sweep_min, sweep_max, int(sweep_steps))
             sens_rows = []
             for val in sweep_vals:
-                if "Length" in sens_param:
-                    cur_L = float(val)
-                    cur_dim = fixed_dim
-                else:
-                    cur_L = fixed_len
-                    cur_dim = float(val)
+    if "Length" in sens_param:
+        cur_L = float(val)
+        cur_dim = fixed_dim
+    else:
+        cur_L = fixed_len
+        cur_dim = float(val)
 
-                if sens_elem_type == "Circular Pile":
-                    A_s = np.pi * (cur_dim ** 2) / 4.0
-                    U_s = np.pi * cur_dim
-                else:
-                    A_s = cur_dim * fixed_lw
-                    U_s = 2.0 * (cur_dim + fixed_lw)
+    if sens_elem_type == "Circular Pile":
+        A_s = np.pi * (cur_dim ** 2) / 4.0
+        U_s = np.pi * cur_dim
+    else:
+        A_s = cur_dim * fixed_lw
+        U_s = 2.0 * (cur_dim + fixed_lw)
 
-                vol_s = A_s * cur_L
-                B_parab_s = B_parab_unit * A_s
-                sub_l = slice_layers_to_length(full_soil_df, cur_L)
-                p_max_scan = max(sens_service_load * 4.0, 25000.0)
-                p_arr, w_arr, f_lim = compute_full_curve(
-                    sub_l, E, A_s, U_s, p_max_scan, base_model_type, B_parab_s, q_ult_hyp, k_init_hyp
-                )
-                w_eval, ok_eval = eval_settlement_at_load(p_arr, w_arr, sens_service_load)
-                p_total_cap = float(np.max(p_arr)) if len(p_arr) > 0 else 0.0
-                q_base_cap = max(p_total_cap - f_lim, 0.0)
+    vol_s = A_s * cur_L
+    B_parab_s = B_parab_unit * A_s
+    sub_l = slice_layers_to_length(full_soil_df, cur_L)
+    p_max_scan = max(sens_service_load * 4.0, 25000.0)
+    p_arr, w_arr, f_lim = compute_full_curve(
+        sub_l, E, A_s, U_s, p_max_scan, base_model_type, B_parab_s, q_ult_hyp, k_init_hyp
+    )
+    w_eval, ok_eval = eval_settlement_at_load(p_arr, w_arr, sens_service_load)
+    p_total_cap = float(np.max(p_arr)) if len(p_arr) > 0 else 0.0
+    q_base_cap = max(p_total_cap - f_lim, 0.0)
 
-                sens_rows.append({
-                    sens_param: round(float(val), 2),
-                    "Concrete Vol. (m³)": round(vol_s, 2),
-                    "Shaft Friction Q_shaft (kN)": round(f_lim, 1),
-                    "Base Resistance Q_base (kN)": round(q_base_cap, 1),
-                    "Total Capacity Q_total (kN)": round(p_total_cap, 1),
-                    f"Settlement @ {sens_service_load:,.0f} kN (mm)": round(w_eval, 2) if ok_eval else np.nan,
-                    "Status": "OK" if ok_eval else "Bearing Failure",
-                    "Total Cap. / Vol (kN/m³)": round(p_total_cap / max(vol_s, 0.01), 1),
-                })
+    sens_rows.append({
+        sens_param: round(float(val), 2),
+        "Concrete Vol. (m³)": round(vol_s, 2),
+        "Shaft Friction Q_shaft (kN)": round(f_lim, 1),
+        "Base Resistance Q_base (kN)": round(q_base_cap, 1),
+        "Total Capacity Q_total (kN)": round(p_total_cap, 1),
+        f"Settlement @ {sens_service_load:,.0f} kN (mm)": round(w_eval, 2) if ok_eval else np.nan,
+        "Status": "OK" if ok_eval else "Bearing Failure",
+        "Total Cap. / Vol (kN/m³)": round(p_total_cap / max(vol_s, 0.01), 1),
+    })
 
-            st.session_state["sens_results_df"] = pd.DataFrame(sens_rows)
-            st.session_state["sens_param_saved"] = sens_param
+st.session_state["sens_results_df"] = pd.DataFrame(sens_rows)
+st.session_state["sens_param_saved"] = sens_param
 
-    if "sens_results_df" in st.session_state:
-        sdf = st.session_state["sens_results_df"]
-        active_param = st.session_state.get("sens_param_saved", sens_param)
-        st.dataframe(sdf, use_container_width=True, hide_index=True)
+if "sens_results_df" in st.session_state:
+sdf = st.session_state["sens_results_df"]
+active_param = st.session_state.get("sens_param_saved", sens_param)
+st.dataframe(sdf, use_container_width=True, hide_index=True)
 
-        fig_s, ax_s1 = plt.subplots(figsize=(10.5, 5.2))
-        x_vals = sdf[active_param]
-        col_w_name = f"Settlement @ {sens_service_load:,.0f} kN (mm)"
+fig_s, ax_s1 = plt.subplots(figsize=(10.5, 5.2))
+x_vals = sdf[active_param]
+col_w_name = f"Settlement @ {sens_service_load:,.0f} kN (mm)"
 
-        l1 = ax_s1.plot(x_vals, sdf["Total Capacity Q_total (kN)"], "s-", color="#1f497d", linewidth=2.5, markersize=7, label="Total Capacity Q_total = Q_shaft + Q_base [kN]")
-        l1b = ax_s1.plot(x_vals, sdf["Shaft Friction Q_shaft (kN)"], "^:", color="#2e86c1", linewidth=1.8, markersize=6, label="Shaft Friction Component Q_shaft [kN]")
-        ax_s1.set_xlabel(active_param, fontweight="bold", fontname="Times New Roman")
-        ax_s1.set_ylabel("Axial Capacity [kN]", color="#1f497d", fontweight="bold", fontname="Times New Roman")
-        ax_s1.grid(True, linestyle="--", alpha=0.5)
+l1 = ax_s1.plot(x_vals, sdf["Total Capacity Q_total (kN)"], "s-", color="#1f497d", linewidth=2.5, markersize=7, label="Total Capacity Q_total = Q_shaft + Q_base [kN]")
+l1b = ax_s1.plot(x_vals, sdf["Shaft Friction Q_shaft (kN)"], "^:", color="#2e86c1", linewidth=1.8, markersize=6, label="Shaft Friction Component Q_shaft [kN]")
+ax_s1.set_xlabel(active_param, fontweight="bold", fontname="Times New Roman")
+ax_s1.set_ylabel("Axial Capacity [kN]", color="#1f497d", fontweight="bold", fontname="Times New Roman")
+ax_s1.grid(True, linestyle="--", alpha=0.5)
 
-        ax_s2 = ax_s1.twinx()
-        l2 = ax_s2.plot(x_vals, sdf[col_w_name], "o--", color="#c0392b", linewidth=2.4, markersize=7, label=f"Head Settlement @ {sens_service_load:,.0f} kN [mm]")
-        ax_s2.set_ylabel("Head Settlement w0 [mm]", color="#c0392b", fontweight="bold", fontname="Times New Roman")
+ax_s2 = ax_s1.twinx()
+l2 = ax_s2.plot(x_vals, sdf[col_w_name], "o--", color="#c0392b", linewidth=2.4, markersize=7, label=f"Head Settlement @ {sens_service_load:,.0f} kN [mm]")
+ax_s2.set_ylabel("Head Settlement w0 [mm]", color="#c0392b", fontweight="bold", fontname="Times New Roman")
 
-        lines = l1 + l1b + l2
-        ax_s1.legend(lines, [l.get_label() for l in lines], loc="upper left", fontsize=9.0)
-        ax_s1.set_title(f"Parametric Design Sensitivity (Total Capacity & Settlement): {sens_elem_type} ({active_param})", fontweight="bold", fontname="Times New Roman")
-        plt.tight_layout()
-        st.pyplot(fig_s)
+lines = l1 + l1b + l2
+ax_s1.legend(lines, [l.get_label() for l in lines], loc="upper left", fontsize=9.0)
+ax_s1.set_title(f"Parametric Design Sensitivity (Total Capacity & Settlement): {sens_elem_type} ({active_param})", fontweight="bold", fontname="Times New Roman")
+plt.tight_layout()
+st.pyplot(fig_s)
 
-        sens_img_buf = io.BytesIO()
-        fig_s.savefig(sens_img_buf, format="png", dpi=200, bbox_inches="tight")
-        sens_img_buf.seek(0)
-        st.session_state["sens_chart_png"] = sens_img_buf.getvalue()
-        plt.close(fig_s)
+sens_img_buf = io.BytesIO()
+fig_s.savefig(sens_img_buf, format="png", dpi=200, bbox_inches="tight")
+sens_img_buf.seek(0)
+st.session_state["sens_chart_png"] = sens_img_buf.getvalue()
+plt.close(fig_s)
 st.markdown("---")
 st.subheader("3. Export Comparison & Sensitivity Report to Excel (Tables + Charts)")
 excel_buf = io.BytesIO()
