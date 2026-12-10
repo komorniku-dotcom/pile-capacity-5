@@ -38,7 +38,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-"---")
+st.markdown("---")
 
 
 def calc_shear_stress(w, t_peak, t_res, w_p, w_r):
