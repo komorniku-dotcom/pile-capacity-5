@@ -400,7 +400,7 @@ with tab_alt:
                     lw_val = max(dim2, 0.3)
                     A_el = dim1 * lw_val
                     U_el = 2.0 * (dim1 + lw_val)
-
+ 
                 vol_m3 = A_el * L_el
                 B_parab_el = B_parab_unit * A_el
                 sub_layers = slice_layers_to_length(full_soil_df, L_el)
