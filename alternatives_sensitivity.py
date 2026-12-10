@@ -246,24 +246,23 @@ def find_max_friction_zero_base(layers_df, E, A, U):
 
 def compute_full_curve(layers_df, E, A, U, P_max, base_model_type, B_parab, q_ult_hyp, k_init_hyp, max_w_mm=50.0):
     f_lim = find_max_friction_zero_base(layers_df, E, A, U)
-    p_list, w_list = [], []
+    p_list, w_list = [0.0], [0.0]
 
     if f_lim > 0:
-        for pv in np.linspace(0.0, min(f_lim, P_max), 15):
+        for pv in np.linspace(f_lim / 12.0, min(f_lim, P_max), 12):
             pa, wa = run_element_partial_load(layers_df, E, A, U, pv)
-            p_list.append(pa)
-            w_list.append(wa)
+            if wa > w_list[-1]:
+                p_list.append(pa)
+                w_list.append(wa)
             if wa >= max_w_mm:
                 return np.array(p_list), np.array(w_list), f_lim
 
-    last_w = w_list[-1] if len(w_list) > 0 else 0.0
     max_wb_m = max(max_w_mm / 1000.0, 0.05)
-    for wb in np.linspace(0.0002, max_wb_m, 65):
+    for wb in np.linspace(0.0005, max_wb_m, 60):
         pa, wa = run_element_from_base(layers_df, E, A, U, wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp)
-        if wa > last_w:
+        if wa > w_list[-1] and pa >= p_list[-1] * 0.95:
             p_list.append(pa)
             w_list.append(wa)
-            last_w = wa
         if pa >= P_max or wa >= max_w_mm:
             break
 
