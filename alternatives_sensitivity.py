@@ -179,7 +179,7 @@ def run_element_from_base(layers_df, E, A, U, w_base_m, base_model_type, B_parab
         w_bot = w_top
 
     return P_cur, w_bot * 1000.0
- def find_max_friction_zero_base(layers_df, E, A, U):
+def find_max_friction_zero_base(layers_df, E, A, U):
     best_p = 0.0
     for wb in np.linspace(0.00005, 0.030, 80):
         pa, _ = run_element_from_base(layers_df, E, A, U, wb, "Parabolic (B * sqrt(w))", 0.0, 1.0, 1.0)
