@@ -268,7 +268,6 @@ def compute_full_curve(layers_df, E, A, U, P_max, base_model_type, B_parab, q_ul
 
     return np.array(p_list), np.array(w_list), f_lim
 
-
 def eval_settlement_at_load(p_arr, w_arr, P_target):
     if len(p_arr) < 2 or P_target <= 0:
         return 0.0, True
