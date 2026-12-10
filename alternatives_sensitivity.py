@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from interface_lab_library import MATERIAL_PROPS, SOIL_COLORS, build_layered_profile_df, get_interface_params, render_shared_soil_toolbar, render_comparison_report_builder
-
+ 
 st.set_page_config(page_title="Foundation Alternatives & Sensitivity Analysis", layout="wide")
 
 plt.rcParams["font.family"] = "serif"
