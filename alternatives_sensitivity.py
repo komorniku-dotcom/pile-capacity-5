@@ -352,7 +352,7 @@ with tab_alt:
                 ("Alt 3: Pile D=1.0m, L=9m", "Circular Pile", 1.00, 0.00, 9.0),
                 ("Alt 4: Barrette 0.8m×2.0m, H=10m", "Rectangular Barrette", 0.80, 2.00, 10.0),
             ),
-            columns=("Alternative Name", "Element Type", "D or Width B (m)", "Plan Length Lw (m, Barrette)", "Embedded Length L/H (m)"),
+            columns=("Alternative Name", "Element Type", "D or Width B (m)", "Plan Length Lw (m, Barrette)", "Embedded Length: L or H (m)"),
         )
 
     st.session_state["alt_options_df"] = st.data_editor(
@@ -365,7 +365,7 @@ with tab_alt:
             "Element Type": st.column_config.SelectboxColumn("Element Type", options=("Circular Pile", "Rectangular Barrette"), required=True),
             "D or Width B (m)": st.column_config.NumberColumn("D or Width B (m)", min_value=0.2, max_value=10.0, step=0.05, format="%.2f"),
             "Plan Length Lw (m, Barrette)": st.column_config.NumberColumn("Plan Length Lw (m, Barrette)", min_value=0.0, max_value=15.0, step=0.1, format="%.2f"),
-            "Embedded Length L/H (m)": st.column_config.NumberColumn("Embedded Length L/H (m)", min_value=1.0, max_value=100.0, step=0.5, format="%.1f"),
+            "Embedded Length: L or H (m)": st.column_config.NumberColumn("Embedded Length: L or H (m)", min_value=1.0, max_value=100.0, step=0.5, format="%.1f"),
         },
     )
     if st.button("Run Foundation Alternatives Comparison", type="primary"):
@@ -380,7 +380,7 @@ with tab_alt:
                 etype = str(row["Element Type"]).strip()
                 dim1 = float(row["D or Width B (m)"])
                 dim2 = float(row["Plan Length Lw (m, Barrette)"])
-                L_el = float(row["Embedded Length L/H (m)"])
+                L_el = float(row.get("Embedded Length: L or H (m)", row.get("Embedded Length L/H (m)", 10.0)))
 
                 if etype == "Circular Pile":
                     A_el = np.pi * (dim1 ** 2) / 4.0
@@ -407,8 +407,8 @@ with tab_alt:
                     "Area A (m²)": round(A_el, 3),
                     "Perimeter U (m)": round(U_el, 2),
                     "Concrete Vol. (m³)": round(vol_m3, 2),
-                    "Friction Limit q_base=0 (kN)": round(f_lim, 1),
-                    "Max Curve Load (kN)": round(p_ult_est, 1),
+                    "Shaft Friction Limit (kN)": round(f_lim, 1),
+                    "Total Capacity Q_total (kN)": round(p_ult_est, 1),
                     f"Settlement @ {P_service:,.0f} kN (mm)": round(w_srv, 2) if ok_srv else "Failure!",
                     "Capacity / Vol (kN/m³)": round(eff_vol, 1),
                 })
@@ -437,12 +437,18 @@ with tab_alt:
         ax_alt.legend(fontsize=9.5, loc="lower right")
         plt.tight_layout()
         st.pyplot(fig_alt)
-with tab_sens:
-    st.subheader("2B. Parametric Sensitivity Sweep (Element Length or Diameter Optimization)")
+
+        alt_img_buf = io.BytesIO()
+        fig_alt.savefig(alt_img_buf, format="png", dpi=200, bbox_inches="tight")
+        alt_img_buf.seek(0)
+        st.session_state["alt_chart_png"] = alt_img_buf.getvalue()
+        plt.close(fig_alt)
+        with tab_sens:
+    st.subheader("2B. Parametric Sensitivity Sweep (Element Length or Diameter/Width Optimization)")
     s_c1, s_c2, s_c3 = st.columns(3)
     with s_c1:
         sens_elem_type = st.selectbox("Element Geometry Type:", ("Circular Pile", "Rectangular Barrette"))
-        sens_param = st.selectbox("Parameter to Sweep:", ("Embedded Length L / H (m)", "Diameter D / Width B (m)"))
+        sens_param = st.selectbox("Parameter to Sweep:", ("Embedded Length: L or H (m)", "Diameter D or Width B (m)"))
     with s_c2:
         if sens_elem_type == "Circular Pile":
             fixed_dim = st.number_input("Base Pile Diameter D (m):", min_value=0.2, max_value=3.0, value=0.8, step=0.05)
@@ -450,7 +456,7 @@ with tab_sens:
         else:
             fixed_dim = st.number_input("Base Barrette Width B (m):", min_value=0.3, max_value=5.0, value=1.0, step=0.1)
             fixed_lw = st.number_input("Barrette Plan Length Lw (m):", min_value=0.5, max_value=15.0, value=2.0, step=0.1)
-        fixed_len = st.number_input("Base Embedded Length L / H (m):", min_value=2.0, max_value=80.0, value=12.0, step=0.5)
+        fixed_len = st.number_input("Base Embedded Length: L or H (m):", min_value=2.0, max_value=80.0, value=12.0, step=0.5)
     with s_c3:
         sweep_min = st.number_input("Sweep Start Value (m):", min_value=0.2, max_value=80.0, value=6.0 if "Length" in sens_param else 0.4, step=0.5)
         sweep_max = st.number_input("Sweep End Value (m):", min_value=0.4, max_value=100.0, value=20.0 if "Length" in sens_param else 1.6, step=0.5)
@@ -482,162 +488,55 @@ with tab_sens:
                 vol_s = A_s * cur_L
                 B_parab_s = B_parab_unit * A_s
                 sub_l = slice_layers_to_length(full_soil_df, cur_L)
-                p_max_scan = max(sens_service_load * 2.5, 5000.0)
+                p_max_scan = max(sens_service_load * 4.0, 25000.0)
                 p_arr, w_arr, f_lim = compute_full_curve(
                     sub_l, E, A_s, U_s, p_max_scan, base_model_type, B_parab_s, q_ult_hyp, k_init_hyp
                 )
                 w_eval, ok_eval = eval_settlement_at_load(p_arr, w_arr, sens_service_load)
-                p_cap = float(np.max(p_arr)) if len(p_arr) > 0 else 0.0
+                p_total_cap = float(np.max(p_arr)) if len(p_arr) > 0 else 0.0
+                q_base_cap = max(p_total_cap - f_lim, 0.0)
 
                 sens_rows.append({
                     sens_param: round(float(val), 2),
                     "Concrete Vol. (m³)": round(vol_s, 2),
-                    "Friction Limit q_base=0 (kN)": round(f_lim, 1),
-                    "Max Evaluated Load (kN)": round(p_cap, 1),
+                    "Shaft Friction Q_shaft (kN)": round(f_lim, 1),
+                    "Base Resistance Q_base (kN)": round(q_base_cap, 1),
+                    "Total Capacity Q_total (kN)": round(p_total_cap, 1),
                     f"Settlement @ {sens_service_load:,.0f} kN (mm)": round(w_eval, 2) if ok_eval else np.nan,
                     "Status": "OK" if ok_eval else "Bearing Failure",
-                    "Capacity / Vol (kN/m³)": round(p_cap / max(vol_s, 0.01), 1),
+                    "Total Cap. / Vol (kN/m³)": round(p_total_cap / max(vol_s, 0.01), 1),
                 })
 
             st.session_state["sens_results_df"] = pd.DataFrame(sens_rows)
+            st.session_state["sens_param_saved"] = sens_param
 
     if "sens_results_df" in st.session_state:
         sdf = st.session_state["sens_results_df"]
+        active_param = st.session_state.get("sens_param_saved", sens_param)
         st.dataframe(sdf, use_container_width=True, hide_index=True)
 
-        fig_s, ax_s1 = plt.subplots(figsize=(10.5, 5.0))
-        x_vals = sdf[sens_param]
+        fig_s, ax_s1 = plt.subplots(figsize=(10.5, 5.2))
+        x_vals = sdf[active_param]
         col_w_name = f"Settlement @ {sens_service_load:,.0f} kN (mm)"
 
-        l1 = ax_s1.plot(x_vals, sdf["Friction Limit q_base=0 (kN)"], "s-", color="#1f497d", linewidth=2.4, markersize=7, label="Pure Shaft Friction Capacity (q_base=0) [kN]")
-        ax_s1.set_xlabel(sens_param, fontweight="bold", fontname="Times New Roman")
-        ax_s1.set_ylabel("Pure Shaft Friction Capacity [kN]", color="#1f497d", fontweight="bold", fontname="Times New Roman")
+        l1 = ax_s1.plot(x_vals, sdf["Total Capacity Q_total (kN)"], "s-", color="#1f497d", linewidth=2.5, markersize=7, label="Total Capacity Q_total = Q_shaft + Q_base [kN]")
+        l1b = ax_s1.plot(x_vals, sdf["Shaft Friction Q_shaft (kN)"], "^:", color="#2e86c1", linewidth=1.8, markersize=6, label="Shaft Friction Component Q_shaft [kN]")
+        ax_s1.set_xlabel(active_param, fontweight="bold", fontname="Times New Roman")
+        ax_s1.set_ylabel("Axial Capacity [kN]", color="#1f497d", fontweight="bold", fontname="Times New Roman")
         ax_s1.grid(True, linestyle="--", alpha=0.5)
 
         ax_s2 = ax_s1.twinx()
         l2 = ax_s2.plot(x_vals, sdf[col_w_name], "o--", color="#c0392b", linewidth=2.4, markersize=7, label=f"Head Settlement @ {sens_service_load:,.0f} kN [mm]")
         ax_s2.set_ylabel("Head Settlement w0 [mm]", color="#c0392b", fontweight="bold", fontname="Times New Roman")
 
-        lines = l1 + l2
-        ax_s1.legend(lines, [l.get_label() for l in lines], loc="center right", fontsize=9.5)
-        ax_s1.set_title(f"Parametric Design Sensitivity: {sens_elem_type} ({sens_param})", fontweight="bold", fontname="Times New Roman")
+        lines = l1 + l1b + l2
+        ax_s1.legend(lines, [l.get_label() for l in lines], loc="upper left", fontsize=9.0)
+        ax_s1.set_title(f"Parametric Design Sensitivity (Total Capacity & Settlement): {sens_elem_type} ({active_param})", fontweight="bold", fontname="Times New Roman")
         plt.tight_layout()
         st.pyplot(fig_s)
 
-st.markdown("---")
-st.subheader("3. Export Comparison & Sensitivity Report to Excel")
-excel_buf = io.BytesIO()
-with pd.ExcelWriter(excel_buf, engine="xlsxwriter") as writer:
-    wb = writer.book
-    prof_fmt = wb.add_format({"bold": True, "font_size": 16, "font_color": "#2e86c1", "font_name": "Times New Roman"})
-    title_fmt = wb.add_format({"bold": True, "font_size": 13, "font_color": "#1f497d", "font_name": "Times New Roman"})
-
-    full_soil_df.to_excel(writer, sheet_name="Shared Soil Profile", startrow=2, index=False)
-    ws_s = writer.sheets["Shared Soil Profile"]
-    ws_s.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-    ws_s.write(1, 0, "Shared Site Soil Profile & Pressuremeter Parameters", title_fmt)
-
-    if "alt_comp_table" in st.session_state:
-        st.session_state["alt_comp_table"].to_excel(writer, sheet_name="Alternatives Comparison", startrow=2, index=False)
-        ws_a = writer.sheets["Alternatives Comparison"]
-        ws_a.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_a.write(1, 0, "Foundation Alternatives Comparison & Concrete Efficiency", title_fmt)
-
-    if "sens_results_df" in st.session_state:
-        st.session_state["sens_results_df"].to_excel(writer, sheet_name="Parametric Sensitivity", startrow=2, index=False)
-        ws_p = writer.sheets["Parametric Sensitivity"]
-        ws_p.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_p.write(1, 0, f"Parametric Sensitivity Sweep ({sens_param})", title_fmt)
-
-st.download_button(
-    label="Download Comparison & Sensitivity Excel Report (.xlsx)",
-    data=excel_buf.getvalue(),
-    file_name="Foundation_Alternatives_Sensitivity_Report.xlsx",
-    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-)
-batch_alt_rows = (
-    st.session_state["alt_comp_table"].to_dict(orient="records")
-    if "alt_comp_table" in st.session_state
-    else []
-)
-render_comparison_report_builder(soil_df=full_soil_df, batch_rows=batch_alt_rows)
-
-def render_comparison_report_builder(
-    soil_df: pd.DataFrame = None,
-    batch_rows: list = None,
-):
-    if "project_comparison_items" not in st.session_state:
-        st.session_state["project_comparison_items"] = []
-
-    st.markdown("---")
-    st.subheader("4. Multi-Method Objective Comparison Report Builder")
-
-    c_btn1, c_btn2 = st.columns([1.5, 1.0])
-    with c_btn1:
-        if batch_rows:
-            if st.button("Add Evaluated Methods to Comparison Report", type="primary", use_container_width=True):
-                for item in batch_rows:
-                    row_copy = dict(item)
-                    if "Engineer Notes" not in row_copy:
-                        row_copy["Engineer Notes"] = ""
-                    st.session_state["project_comparison_items"].append(row_copy)
-                st.success(f"Added {len(batch_rows)} evaluated method(s) to the comparison table.")
-    with c_btn2:
-        if st.session_state["project_comparison_items"]:
-            if st.button("Clear Comparison List", use_container_width=True):
-                st.session_state["project_comparison_items"] = []
-                st.rerun()
-
-    items = st.session_state["project_comparison_items"]
-    if not items:
-        st.info("Click 'Add Evaluated Methods to Comparison Report' above to include calculation results in the unified report.")
-        return
-
-    comp_df = pd.DataFrame(items)
-    edited_comp_df = st.data_editor(
-        comp_df,
-        num_rows="dynamic",
-        use_container_width=True,
-        hide_index=True,
-        key="project_comp_report_editor",
-    )
-    st.session_state["project_comparison_items"] = edited_comp_df.to_dict(orient="records")
-
-    xl_buf = io.BytesIO()
-    with pd.ExcelWriter(xl_buf, engine="xlsxwriter") as writer:
-        wb = writer.book
-        f_title = wb.add_format({"font_name": "Times New Roman", "font_size": 14, "bold": True, "font_color": "#1F497D"})
-        f_note = wb.add_format({"font_name": "Times New Roman", "font_size": 10, "italic": True, "font_color": "#333333"})
-        f_hdr = wb.add_format({"font_name": "Times New Roman", "font_size": 11, "bold": True, "bg_color": "#D9E1F2", "border": 1, "align": "center"})
-        f_cell = wb.add_format({"font_name": "Times New Roman", "font_size": 11, "border": 1, "align": "center"})
-
-        ws1 = wb.add_worksheet("Methods_Comparison")
-        ws1.write(0, 0, "Objective Geotechnical Foundation Calculation Comparison", f_title)
-        ws1.write(1, 0, "Note: This sheet presents objective calculation results only. Foundation selection is determined solely by the designing engineer.", f_note)
-
-        start_r = 3
-        for col_i, col_name in enumerate(edited_comp_df.columns):
-            ws1.write(start_r, col_i, str(col_name), f_hdr)
-            ws1.set_column(col_i, col_i, max(16, len(str(col_name)) + 4))
-
-        for r_i, row_vals in enumerate(edited_comp_df.itertuples(index=False)):
-            for c_i, val in enumerate(row_vals):
-                ws1.write(start_r + 1 + r_i, c_i, val, f_cell)
-
-        if soil_df is not None and len(soil_df) > 0:
-            ws2 = wb.add_worksheet("Site_Soil_Profile")
-            ws2.write(0, 0, "Site Soil Stratigraphy & Pressuremeter Data", f_title)
-            for col_i, col_name in enumerate(soil_df.columns):
-                ws2.write(2, col_i, str(col_name), f_hdr)
-                ws2.set_column(col_i, col_i, max(16, len(str(col_name)) + 4))
-            for r_i, row_vals in enumerate(soil_df.itertuples(index=False)):
-                for c_i, val in enumerate(row_vals):
-                    ws2.write(3 + r_i, c_i, val, f_cell)
-
-    st.download_button(
-        label="Download Objective Methods Comparison Report (.xlsx)",
-        data=xl_buf.getvalue(),
-        file_name="Objective_Foundation_Methods_Comparison.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True,
-    ) 
+        sens_img_buf = io.BytesIO()
+        fig_s.savefig(sens_img_buf, format="png", dpi=200, bbox_inches="tight")
+        sens_img_buf.seek(0)
+        st.session_state["sens_chart_png"] = sens_img_buf.getvalue()
+        plt.close(fig_s)
