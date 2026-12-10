@@ -113,9 +113,9 @@ def calc_shear_stress(w, t_peak, t_res, w_p, w_r):
 def calc_base_load(w_base_m, base_model_type, A, B_parab, q_ult_hyp, k_init_hyp):
     if w_base_m <= 1e-9:
         return 0.0
-    if base_model_type == "Parabolic (B * sqrt(w))":
-        return B_parab * np.sqrt(w_base_m)
-    q_b = w_base_m / ((1.0 / max(k_init_hyp, 1.0)) + (w_base_m / max(q_ult_hyp, 1.0)))
+    if "Parabolic" in str(base_model_type):
+        return float(B_parab) * np.sqrt(w_base_m)
+    q_b = w_base_m / ((1.0 / max(float(k_init_hyp), 1.0)) + (w_base_m / max(float(q_ult_hyp), 1.0)))
     return q_b * A
 
 
