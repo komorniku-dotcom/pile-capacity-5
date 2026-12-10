@@ -15,7 +15,6 @@ init_shared_state()
 
 plt.rcParams["font.family"] = "serif"
 plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
-
 st.markdown(
     """
     <style>
