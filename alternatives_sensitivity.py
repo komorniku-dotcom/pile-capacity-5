@@ -12,24 +12,53 @@ st.markdown(
 if hasattr(ill, "init_shared_state"):
     ill.init_shared_state()
 
-SOIL_DEFAULTS = {
-    "Sand": (32.0, 28.0, 4.0, 12.0),
-    "Clay": (22.0, 15.0, 6.0, 20.0),
-    "Marl": (26.0, 19.0, 5.0, 16.0),
-    "Silt": (24.0, 18.0, 5.0, 15.0),
-    "Fill": (20.0, 16.0, 8.0, 25.0),
-    "Kurkar": (38.0, 32.0, 3.0, 10.0),
-}
+ALL_SOIL_OPTIONS = list(getattr(ill, "SOIL_COLORS", {}).keys())
+for extra_rock in ("Chalk", "Soft Limestone", "Hard Limestone / Dolomite", "Rock"):
+    if extra_rock not in ALL_SOIL_OPTIONS:
+        ALL_SOIL_OPTIONS.append(extra_rock)
+
+def _get_soil_params_for_alt(stype, pile_mat="Concrete"):
+    if hasattr(ill, "get_interface_params"):
+        try:
+            dp, wp, dr, wr = ill.get_interface_params(pile_mat, stype)
+            return float(dp), float(dr), float(wp), float(wr)
+        except Exception:
+            pass
+    fallback_map = {
+        "Dense Sand": (34.0, 29.0, 3.5, 10.0),
+        "Loose Sand": (28.0, 24.0, 5.0, 14.0),
+        "Sand": (32.0, 28.0, 4.0, 12.0),
+        "Clay": (22.0, 15.0, 6.0, 20.0),
+        "Marl": (26.0, 19.0, 5.0, 16.0),
+        "Silt": (24.0, 18.0, 5.0, 15.0),
+        "Fill": (20.0, 16.0, 8.0, 25.0),
+        "Kurkar": (38.0, 32.0, 3.0, 10.0),
+        "Chalk": (36.0, 30.0, 3.0, 9.0),
+        "Soft Limestone": (42.0, 35.0, 2.5, 8.0),
+        "Hard Limestone / Dolomite": (48.0, 40.0, 2.0, 6.0),
+        "Rock": (45.0, 38.0, 2.0, 7.0),
+    }
+    return fallback_map.get(stype, (30.0, 25.0, 4.0, 12.0))
 
 def render_soil_profile_widget(key_prefix="alt_sens_soil", default_depth=25.0):
     sk = f"{key_prefix}_df"
+    ver_key = f"{key_prefix}_ver"
+    if ver_key not in st.session_state:
+        st.session_state[ver_key] = 0
+
     if sk not in st.session_state:
+        default_soils = [
+            ("Dense Sand" if "Dense Sand" in ALL_SOIL_OPTIONS else ALL_SOIL_OPTIONS[0], 6.0, 60.0),
+            ("Clay" if "Clay" in ALL_SOIL_OPTIONS else ALL_SOIL_OPTIONS[0], 14.0, 110.0),
+            ("Marl" if "Marl" in ALL_SOIL_OPTIONS else ALL_SOIL_OPTIONS[0], float(default_depth), 180.0),
+        ]
+        init_rows = []
+        for s_name, z_b, sig_h in default_soils:
+            dp, dr, wp, wr = _get_soil_params_for_alt(s_name, "Concrete")
+            init_rows.append((s_name, z_b, sig_h, dp, dr, wp, wr))
+
         st.session_state[sk] = pd.DataFrame.from_records(
-            (
-                ("Sand", 6.0, 60.0, 32.0, 28.0, 4.0, 12.0),
-                ("Clay", 14.0, 110.0, 22.0, 15.0, 6.0, 20.0),
-                ("Marl", float(default_depth), 180.0, 26.0, 19.0, 5.0, 16.0),
-            ),
+            init_rows,
             columns=(
                 "Soil Type",
                 "Bottom Depth (m)",
@@ -40,15 +69,16 @@ def render_soil_profile_widget(key_prefix="alt_sens_soil", default_depth=25.0):
                 "Residual Displacement w_res (mm)",
             ),
         )
-    prev_types = st.session_state[sk]["Soil Type"].tolist()
+
+    prev_df = st.session_state[sk].copy().reset_index(drop=True)
     edited = st.data_editor(
-        st.session_state[sk],
+        prev_df,
         num_rows="dynamic",
         use_container_width=True,
         hide_index=True,
-        key=f"{key_prefix}_editor",
+        key=f"{key_prefix}_editor_{st.session_state[ver_key]}",
         column_config={
-            "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=tuple(SOIL_DEFAULTS.keys()), required=True),
+            "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=tuple(ALL_SOIL_OPTIONS), required=True),
             "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", min_value=0.5, max_value=150.0, step=0.5),
             "Horizontal Stress sigma'_h (kPa)": st.column_config.NumberColumn("Horizontal Stress sigma'_h (kPa)", min_value=0.0, max_value=5000.0, step=5.0),
             "Peak Friction Angle delta_peak (deg)": st.column_config.NumberColumn("Peak Friction Angle delta_peak (deg)", min_value=0.0, max_value=60.0, step=0.5),
@@ -57,16 +87,35 @@ def render_soil_profile_widget(key_prefix="alt_sens_soil", default_depth=25.0):
             "Residual Displacement w_res (mm)": st.column_config.NumberColumn("Residual Displacement w_res (mm)", min_value=1.0, max_value=200.0, step=1.0),
         },
     )
-    for idx in range(len(edited)):
-        stype = edited.loc[idx, "Soil Type"]
-        if stype in SOIL_DEFAULTS and (idx >= len(prev_types) or stype != prev_types[idx]):
-            dp, dr, wp, wr = SOIL_DEFAULTS[stype]
-            edited.loc[idx, "Peak Friction Angle delta_peak (deg)"] = dp
-            edited.loc[idx, "Residual Friction Angle delta_res (deg)"] = dr
-            edited.loc[idx, "Peak Displacement w_peak (mm)"] = wp
-            edited.loc[idx, "Residual Displacement w_res (mm)"] = wr
-    st.session_state[sk] = edited
-    return edited
+
+    edited_clean = edited.copy().reset_index(drop=True)
+    changed_soil = False
+    for idx in range(len(edited_clean)):
+        stype = str(edited_clean.loc[idx, "Soil Type"]).strip()
+        if not stype or stype == "None" or stype == "nan":
+            stype = ALL_SOIL_OPTIONS[0]
+            edited_clean.loc[idx, "Soil Type"] = stype
+            changed_soil = True
+
+        is_new_row = idx >= len(prev_df)
+        is_type_changed = (not is_new_row) and (stype != str(prev_df.loc[idx, "Soil Type"]).strip())
+
+        if is_new_row or is_type_changed:
+            dp, dr, wp, wr = _get_soil_params_for_alt(stype, "Concrete")
+            edited_clean.loc[idx, "Peak Friction Angle delta_peak (deg)"] = dp
+            edited_clean.loc[idx, "Residual Friction Angle delta_res (deg)"] = dr
+            edited_clean.loc[idx, "Peak Displacement w_peak (mm)"] = wp
+            edited_clean.loc[idx, "Residual Displacement w_res (mm)"] = wr
+            if is_new_row and pd.isna(edited_clean.loc[idx, "Horizontal Stress sigma'_h (kPa)"]):
+                edited_clean.loc[idx, "Horizontal Stress sigma'_h (kPa)"] = 150.0
+            changed_soil = True
+
+    st.session_state[sk] = edited_clean
+    if changed_soil:
+        st.session_state[ver_key] += 1
+        st.rerun()
+
+    return edited_clean
 
 render_comparison_report_builder = getattr(ill, "render_comparison_report_builder", lambda **kwargs: None)
 plt.rcParams["font.family"] = "serif"
