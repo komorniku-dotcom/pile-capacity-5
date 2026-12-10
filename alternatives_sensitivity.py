@@ -3,15 +3,17 @@ import streamlit as st
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
-from interface_lab_library import (
-    inject_global_font,
-    render_soil_profile_widget,
-    render_comparison_report_builder,
-    init_shared_state,
-)
+import interface_lab_library as ill
 
-inject_global_font()
-init_shared_state()
+st.markdown(
+    "<style>html, body, [class*='css'], .stApp { font-family: 'Times New Roman', Times, serif !important; }</style>",
+    unsafe_allow_html=True,
+)
+if hasattr(ill, "init_shared_state"):
+    ill.init_shared_state()
+
+render_soil_profile_widget = ill.render_soil_profile_widget
+render_comparison_report_builder = getattr(ill, "render_comparison_report_builder", lambda **kwargs: None)
 
 plt.rcParams["font.family"] = "serif"
 plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
