@@ -12,9 +12,63 @@ st.markdown(
 if hasattr(ill, "init_shared_state"):
     ill.init_shared_state()
 
-render_soil_profile_widget = ill.render_soil_profile_widget
-render_comparison_report_builder = getattr(ill, "render_comparison_report_builder", lambda **kwargs: None)
+SOIL_DEFAULTS = {
+    "Sand": (32.0, 28.0, 4.0, 12.0),
+    "Clay": (22.0, 15.0, 6.0, 20.0),
+    "Marl": (26.0, 19.0, 5.0, 16.0),
+    "Silt": (24.0, 18.0, 5.0, 15.0),
+    "Fill": (20.0, 16.0, 8.0, 25.0),
+    "Kurkar": (38.0, 32.0, 3.0, 10.0),
+}
 
+def render_soil_profile_widget(key_prefix="alt_sens_soil", default_depth=25.0):
+    sk = f"{key_prefix}_df"
+    if sk not in st.session_state:
+        st.session_state[sk] = pd.DataFrame.from_records(
+            (
+                ("Sand", 6.0, 60.0, 32.0, 28.0, 4.0, 12.0),
+                ("Clay", 14.0, 110.0, 22.0, 15.0, 6.0, 20.0),
+                ("Marl", float(default_depth), 180.0, 26.0, 19.0, 5.0, 16.0),
+            ),
+            columns=(
+                "Soil Type",
+                "Bottom Depth (m)",
+                "Horizontal Stress sigma'_h (kPa)",
+                "Peak Friction Angle delta_peak (deg)",
+                "Residual Friction Angle delta_res (deg)",
+                "Peak Displacement w_peak (mm)",
+                "Residual Displacement w_res (mm)",
+            ),
+        )
+    prev_types = st.session_state[sk]["Soil Type"].tolist()
+    edited = st.data_editor(
+        st.session_state[sk],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key=f"{key_prefix}_editor",
+        column_config={
+            "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=tuple(SOIL_DEFAULTS.keys()), required=True),
+            "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", min_value=0.5, max_value=150.0, step=0.5),
+            "Horizontal Stress sigma'_h (kPa)": st.column_config.NumberColumn("Horizontal Stress sigma'_h (kPa)", min_value=0.0, max_value=5000.0, step=5.0),
+            "Peak Friction Angle delta_peak (deg)": st.column_config.NumberColumn("Peak Friction Angle delta_peak (deg)", min_value=0.0, max_value=60.0, step=0.5),
+            "Residual Friction Angle delta_res (deg)": st.column_config.NumberColumn("Residual Friction Angle delta_res (deg)", min_value=0.0, max_value=60.0, step=0.5),
+            "Peak Displacement w_peak (mm)": st.column_config.NumberColumn("Peak Displacement w_peak (mm)", min_value=0.5, max_value=100.0, step=0.5),
+            "Residual Displacement w_res (mm)": st.column_config.NumberColumn("Residual Displacement w_res (mm)", min_value=1.0, max_value=200.0, step=1.0),
+        },
+    )
+    for idx in range(len(edited)):
+        stype = edited.loc[idx, "Soil Type"]
+        if stype in SOIL_DEFAULTS and (idx >= len(prev_types) or stype != prev_types[idx]):
+            dp, dr, wp, wr = SOIL_DEFAULTS[stype]
+            edited.loc[idx, "Peak Friction Angle delta_peak (deg)"] = dp
+            edited.loc[idx, "Residual Friction Angle delta_res (deg)"] = dr
+            edited.loc[idx, "Peak Displacement w_peak (mm)"] = wp
+            edited.loc[idx, "Residual Displacement w_res (mm)"] = wr
+    st.session_state[sk] = edited
+    return edited
+
+render_comparison_report_builder = getattr(ill, "render_comparison_report_builder", lambda **kwargs: None)
 plt.rcParams["font.family"] = "serif"
 plt.rcParams["font.serif"] = ["Times New Roman", "DejaVu Serif"]
 st.markdown(
