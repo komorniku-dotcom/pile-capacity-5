@@ -540,3 +540,63 @@ with tab_alt:
         sens_img_buf.seek(0)
         st.session_state["sens_chart_png"] = sens_img_buf.getvalue()
         plt.close(fig_s)
+st.markdown("---")
+st.subheader("3. Export Comparison & Sensitivity Report to Excel (Tables + Charts)")
+excel_buf = io.BytesIO()
+with pd.ExcelWriter(excel_buf, engine="xlsxwriter") as writer:
+    wb = writer.book
+    prof_fmt = wb.add_format({"bold": True, "font_size": 16, "font_color": "#2e86c1", "font_name": "Times New Roman"})
+    title_fmt = wb.add_format({"bold": True, "font_size": 13, "font_color": "#1f497d", "font_name": "Times New Roman"})
+
+    full_soil_df.to_excel(writer, sheet_name="Shared Soil Profile", startrow=2, index=False)
+    ws_s = writer.sheets["Shared Soil Profile"]
+    ws_s.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+    ws_s.write(1, 0, "Shared Site Soil Profile & Pressuremeter Parameters", title_fmt)
+    for col_i, col_name in enumerate(full_soil_df.columns):
+        ws_s.set_column(col_i, col_i, max(16, len(str(col_name)) + 4))
+
+    if "alt_comp_table" in st.session_state:
+        alt_df_xl = st.session_state["alt_comp_table"]
+        alt_df_xl.to_excel(writer, sheet_name="Alternatives Comparison", startrow=2, index=False)
+        ws_a = writer.sheets["Alternatives Comparison"]
+        ws_a.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+        ws_a.write(1, 0, "Foundation Alternatives Comparison & Concrete Efficiency", title_fmt)
+        for col_i, col_name in enumerate(alt_df_xl.columns):
+            ws_a.set_column(col_i, col_i, max(16, len(str(col_name)) + 4))
+        if "alt_chart_png" in st.session_state:
+            ws_a.insert_image(
+                len(alt_df_xl) + 5,
+                0,
+                "alternatives_chart.png",
+                {"image_data": io.BytesIO(st.session_state["alt_chart_png"]), "x_scale": 0.72, "y_scale": 0.72},
+            )
+
+    if "sens_results_df" in st.session_state:
+        sens_df_xl = st.session_state["sens_results_df"]
+        active_p_xl = st.session_state.get("sens_param_saved", sens_param)
+        sens_df_xl.to_excel(writer, sheet_name="Parametric Sensitivity", startrow=2, index=False)
+        ws_p = writer.sheets["Parametric Sensitivity"]
+        ws_p.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+        ws_p.write(1, 0, f"Parametric Sensitivity Sweep ({active_p_xl})", title_fmt)
+        for col_i, col_name in enumerate(sens_df_xl.columns):
+            ws_p.set_column(col_i, col_i, max(18, len(str(col_name)) + 4))
+        if "sens_chart_png" in st.session_state:
+            ws_p.insert_image(
+                len(sens_df_xl) + 5,
+                0,
+                "sensitivity_chart.png",
+                {"image_data": io.BytesIO(st.session_state["sens_chart_png"]), "x_scale": 0.72, "y_scale": 0.72},
+            )
+
+st.download_button(
+    label="Download Comparison & Sensitivity Excel Report (.xlsx)",
+    data=excel_buf.getvalue(),
+    file_name="Foundation_Alternatives_Sensitivity_Report.xlsx",
+    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+)
+batch_alt_rows = (
+    st.session_state["alt_comp_table"].to_dict(orient="records")
+    if "alt_comp_table" in st.session_state
+    else []
+)
+render_comparison_report_builder(soil_df=full_soil_df, batch_rows=batch_alt_rows)
