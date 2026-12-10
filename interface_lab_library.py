@@ -326,7 +326,7 @@ def render_comparison_report_builder(
             ws1.write(start_r, col_i, str(col_name), f_hdr)
             ws1.set_column(col_i, col_i, max(16, len(str(col_name)) + 4))
 
-                for r_i, row_vals in enumerate(edited_comp_df.itertuples(index=False)):
+        for r_i, row_vals in enumerate(edited_comp_df.itertuples(index=False)):
             for c_i, val in enumerate(row_vals):
                 if val is None or (isinstance(val, float) and (np.isnan(val) or np.isinf(val))):
                     clean_val = ""
