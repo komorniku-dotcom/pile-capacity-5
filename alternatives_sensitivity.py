@@ -248,18 +248,13 @@ def compute_full_curve(layers_df, E, A, U, P_max, base_model_type, B_parab, q_ul
     f_lim = find_max_friction_zero_base(layers_df, E, A, U)
     p_list, w_list = [0.0], [0.0]
 
-    if f_lim > 0:
-        for pv in np.linspace(f_lim / 12.0, min(f_lim, P_max), 12):
-            pa, wa = run_element_partial_load(layers_df, E, A, U, pv)
-            if wa > w_list[-1]:
-                p_list.append(pa)
-                w_list.append(wa)
-            if wa >= max_w_mm:
-                return np.array(p_list), np.array(w_list), f_lim
+    b_eff = float(B_parab)
+    if "Parabolic" in str(base_model_type) and b_eff <= 0.0:
+        b_eff = 6000.0 * A
 
     max_wb_m = max(max_w_mm / 1000.0, 0.05)
-    for wb in np.linspace(0.0005, max_wb_m, 60):
-        pa, wa = run_element_from_base(layers_df, E, A, U, wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp)
+    for wb in np.linspace(0.0002, max_wb_m, 70):
+        pa, wa = run_element_from_base(layers_df, E, A, U, wb, base_model_type, b_eff, q_ult_hyp, k_init_hyp)
         if wa > w_list[-1]:
             p_list.append(pa)
             w_list.append(wa)
@@ -267,7 +262,6 @@ def compute_full_curve(layers_df, E, A, U, P_max, base_model_type, B_parab, q_ul
             break
 
     return np.array(p_list), np.array(w_list), f_lim
-
 def eval_settlement_at_load(p_arr, w_arr, P_target):
     if len(p_arr) < 2 or P_target <= 0:
         return 0.0, True
