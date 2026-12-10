@@ -526,7 +526,7 @@ with tab_sens:
         active_param = st.session_state.get("sens_param_saved", sens_param)
         st.dataframe(sdf, use_container_width=True, hide_index=True)
 
-        fig_s, ax_s1 = plt.subplots(figsize=(10.5, 5.2))
+        fig_s, ax_s1 = plt.subplots(figsize=(10.5, 5.5))
         x_vals = sdf[active_param]
         col_w_name = f"Settlement @ {sens_service_load:,.0f} kN (mm)"
 
@@ -541,10 +541,18 @@ with tab_sens:
         ax_s2.set_ylabel("Head Settlement w0 [mm]", color="#c0392b", fontweight="bold", fontname="Times New Roman")
 
         lines = l1 + l1b + l2
-        ax_s1.legend(lines, [l.get_label() for l in lines], loc="upper left", fontsize=9.0)
+        ax_s1.legend(
+            lines,
+            [l.get_label() for l in lines],
+            loc="upper center",
+            bbox_to_anchor=(0.5, -0.15),
+            ncol=2,
+            frameon=True,
+            fontsize=9.0,
+        )
         ax_s1.set_title(f"Parametric Design Sensitivity (Total Capacity & Settlement): {sens_elem_type} ({active_param})", fontweight="bold", fontname="Times New Roman")
         plt.tight_layout()
-        st.pyplot(fig_s)
+        st.pyplot(fig_s, bbox_inches="tight")
 
         sens_img_buf = io.BytesIO()
         fig_s.savefig(sens_img_buf, format="png", dpi=200, bbox_inches="tight")
