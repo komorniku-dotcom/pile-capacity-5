@@ -455,8 +455,8 @@ with tab_alt:
         st.session_state["alt_chart_png"] = alt_img_buf.getvalue()
         plt.close(fig_alt)
 with tab_sens:
-        st.subheader("2B. Parametric Sensitivity Sweep (Element Length or Diameter/Width Optimization)")
-        s_c1, s_c2, s_c3 = st.columns(3)
+    st.subheader("2B. Parametric Sensitivity Sweep (Element Length or Diameter/Width Optimization)")
+    s_c1, s_c2, s_c3 = st.columns(3)
     with s_c1:
         sens_elem_type = st.selectbox("Element Geometry Type:", ("Circular Pile", "Rectangular Barrette"))
         sens_param = st.selectbox("Parameter to Sweep:", ("Embedded Length: L or H (m)", "Diameter D or Width B (m)"))
