@@ -260,7 +260,7 @@ def compute_full_curve(layers_df, E, A, U, P_max, base_model_type, B_parab, q_ul
     max_wb_m = max(max_w_mm / 1000.0, 0.05)
     for wb in np.linspace(0.0005, max_wb_m, 60):
         pa, wa = run_element_from_base(layers_df, E, A, U, wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp)
-        if wa > w_list[-1] and pa >= p_list[-1] * 0.95:
+        if wa > w_list[-1]:
             p_list.append(pa)
             w_list.append(wa)
         if pa >= P_max or wa >= max_w_mm:
