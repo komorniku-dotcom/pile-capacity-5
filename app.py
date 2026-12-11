@@ -1302,6 +1302,9 @@ if len(layers_df) > 0:
     st.pyplot(fig_comb)
     if len(rmse_messages) > 0:
         st.success("Depth Instrumentation Verification Fit:  " + "   |   ".join(rmse_messages))
+    if work_mode == "Mode 2: Field Load Test Comparison & Verification" and len(active_sg_df) > 0:
+        if float(active_sg_df["Force P(z) (kN)"].max()) > p0_eval + 1.0:
+            st.warning(f"Note: Max measured Strain Gauge force ({float(active_sg_df['Force P(z) (kN)'].max()):,.1f} kN) exceeds the currently selected Evaluation Head Load P0 ({p0_eval:,.1f} kN). Adjust the P0 slider above to match the test load stage.")
 
     st.markdown("---")
     st.subheader("4. Direct Shear Curves (τ - Δx) & Current Layer Operating Points")
