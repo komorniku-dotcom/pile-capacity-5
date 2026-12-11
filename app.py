@@ -1301,7 +1301,7 @@ if len(layers_df) > 0:
     plt.tight_layout()
     st.pyplot(fig_comb)
     if len(rmse_messages) > 0:
-    st.success("Depth Instrumentation Verification Fit:  " + "   |   ".join(rmse_messages))
+        st.success("Depth Instrumentation Verification Fit:  " + "   |   ".join(rmse_messages))
 
     st.markdown("---")
     st.subheader("4. Direct Shear Curves (τ - Δx) & Current Layer Operating Points")
