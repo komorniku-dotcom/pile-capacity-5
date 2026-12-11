@@ -1,6 +1,6 @@
 import io
 import matplotlib.patches as patches
-import matplotlib.pyplot as plt
+import matplotlib.pyplot as "Mode 2
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -605,20 +605,153 @@ if "field_test_df" not in st.session_state:
         columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)"),
     )
 
+if "sc_sg_force_df" not in st.session_state:
+    st.session_state["sc_sg_force_df"] = pd.DataFrame.from_records(
+        ((2.0, 920.0), (5.0, 610.0), (8.0, 290.0), (10.0, 110.0)),
+        columns=("Sensor Depth z (m)", "Measured Axial Force P(z) (kN)"),
+    )
+
+if "sc_sg_strain_df" not in st.session_state:
+    st.session_state["sc_sg_strain_df"] = pd.DataFrame.from_records(
+        ((2.0, 108.0), (5.0, 72.0), (8.0, 34.0), (10.0, 13.0)),
+        columns=("Sensor Depth z (m)", "Measured Micro-Strain ε(z) (με)"),
+    )
+
+if "sc_tt_rel_df" not in st.session_state:
+    st.session_state["sc_tt_rel_df"] = pd.DataFrame.from_records(
+        ((3.0, 0.35), (6.0, 0.62), (10.0, 0.85)),
+        columns=("Tell-Tale Anchor Depth z (m)", "Relative Shortening Δw = w0 - w(z) (mm)"),
+    )
+
+if "sc_tt_abs_df" not in st.session_state:
+    st.session_state["sc_tt_abs_df"] = pd.DataFrame.from_records(
+        ((3.0, 3.80), (6.0, 3.53), (10.0, 3.30)),
+        columns=("Tell-Tale Anchor Depth z (m)", "Absolute Settlement w(z) (mm)"),
+    )
+
+sg_input_mode = "Measured Axial Force P(z) [kN]"
+tt_ref_mode = "Relative to Pile Head: Δw = w0 - w(z) [mm]"
+active_sg_df = pd.DataFrame(columns=("Depth z (m)", "Force P(z) (kN)"))
+active_tt_df = pd.DataFrame(columns=("Depth z (m)", "Measured Disp (mm)"))
+
 if work_mode == "Mode 1: Forward Prediction (Lab & Pressuremeter Data)":
     field_test_df = pd.DataFrame(columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)"))
 
 elif work_mode == "Mode 2: Field Load Test Comparison & Verification":
-    st.markdown("### Field Load Test Data (Verification Against Calculated Curve)")
-    st.caption("Enter measured field load-settlement points below to overlay on the model curve and evaluate prediction accuracy.")
+    st.markdown("### Field Load Test Data (Head & Depth Instrumentation Verification)")
+    st.caption("Add or remove rows freely to match the exact number and depths of sensors installed in your field load test.")
+
+    st.markdown("#### A. Pile Head Load-Settlement Measurements (P0 vs. w0)")
     st.session_state["field_test_df"] = st.data_editor(
         st.session_state["field_test_df"],
         num_rows="dynamic",
         use_container_width=True,
         hide_index=True,
         key="field_editor_mode2",
+        column_config={
+            "Measured Head Load P0 (kN)": st.column_config.NumberColumn("Measured Head Load P0 (kN)", min_value=0.0, step=50.0, format="%.1f"),
+            "Measured Head Settlement w0 (mm)": st.column_config.NumberColumn("Measured Head Settlement w0 (mm)", min_value=0.0, step=0.1, format="%.2f"),
+        },
     )
     field_test_df = st.session_state["field_test_df"].copy()
+
+    st.markdown("#### B. Depth Instrumentation Measurements (At Selected Evaluation Load P0)")
+    inst_c1, inst_c2 = st.columns(2)
+    A_pile_inst = np.pi * (D ** 2) / 4.0
+
+    with inst_c1:
+        st.markdown("**1. Strain Gauges — Axial Force P(z) or Micro-Strain ε(z)**")
+        sg_input_mode = st.radio(
+            "Strain Gauge Input Unit:",
+            ("Measured Axial Force P(z) [kN]", "Measured Micro-Strain ε(z) [με]"),
+            horizontal=True,
+            key="sc_sg_unit_radio",
+        )
+        if sg_input_mode == "Measured Axial Force P(z) [kN]":
+            st.session_state["sc_sg_force_df"] = st.data_editor(
+                st.session_state["sc_sg_force_df"],
+                num_rows="dynamic",
+                use_container_width=True,
+                hide_index=True,
+                key="sc_sg_force_editor",
+                column_config={
+                    "Sensor Depth z (m)": st.column_config.NumberColumn("Sensor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
+                    "Measured Axial Force P(z) (kN)": st.column_config.NumberColumn("Measured Axial Force P(z) (kN)", min_value=0.0, step=10.0, format="%.1f"),
+                },
+            )
+            raw_sg = st.session_state["sc_sg_force_df"].dropna().copy()
+            if len(raw_sg) > 0:
+                active_sg_df = pd.DataFrame({
+                    "Depth z (m)": pd.to_numeric(raw_sg["Sensor Depth z (m)"], errors="coerce"),
+                    "Force P(z) (kN)": pd.to_numeric(raw_sg["Measured Axial Force P(z) (kN)"], errors="coerce"),
+                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
+        else:
+            st.session_state["sc_sg_strain_df"] = st.data_editor(
+                st.session_state["sc_sg_strain_df"],
+                num_rows="dynamic",
+                use_container_width=True,
+                hide_index=True,
+                key="sc_sg_strain_editor",
+                column_config={
+                    "Sensor Depth z (m)": st.column_config.NumberColumn("Sensor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
+                    "Measured Micro-Strain ε(z) (με)": st.column_config.NumberColumn("Measured Micro-Strain ε(z) (με)", min_value=0.0, step=5.0, format="%.1f"),
+                },
+            )
+            raw_sg = st.session_state["sc_sg_strain_df"].dropna().copy()
+            if len(raw_sg) > 0:
+                eps_vals = pd.to_numeric(raw_sg["Measured Micro-Strain ε(z) (με)"], errors="coerce")
+                p_conv = eps_vals * 1e-6 * E * A_pile_inst
+                active_sg_df = pd.DataFrame({
+                    "Depth z (m)": pd.to_numeric(raw_sg["Sensor Depth z (m)"], errors="coerce"),
+                    "Force P(z) (kN)": p_conv,
+                    "Micro-Strain (με)": eps_vals,
+                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
+            st.caption(f"Auto-converted to Force via P = ε · 10⁻⁶ · E · A (E·A = {E * A_pile_inst:,.0f} kN).")
+
+    with inst_c2:
+        st.markdown("**2. Tell-Tales — Depth Displacement Measurements**")
+        tt_ref_mode = st.radio(
+            "Tell-Tale Reference Datum:",
+            ("Relative to Pile Head: Δw = w0 - w(z) [mm]", "Absolute Settlement: w(z) [mm]"),
+            horizontal=True,
+            key="sc_tt_ref_radio",
+        )
+        if tt_ref_mode == "Relative to Pile Head: Δw = w0 - w(z) [mm]":
+            st.session_state["sc_tt_rel_df"] = st.data_editor(
+                st.session_state["sc_tt_rel_df"],
+                num_rows="dynamic",
+                use_container_width=True,
+                hide_index=True,
+                key="sc_tt_rel_editor",
+                column_config={
+                    "Tell-Tale Anchor Depth z (m)": st.column_config.NumberColumn("Tell-Tale Anchor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
+                    "Relative Shortening Δw = w0 - w(z) (mm)": st.column_config.NumberColumn("Relative Shortening Δw = w0 - w(z) (mm)", min_value=0.0, step=0.05, format="%.2f"),
+                },
+            )
+            raw_tt = st.session_state["sc_tt_rel_df"].dropna().copy()
+            if len(raw_tt) > 0:
+                active_tt_df = pd.DataFrame({
+                    "Depth z (m)": pd.to_numeric(raw_tt["Tell-Tale Anchor Depth z (m)"], errors="coerce"),
+                    "Measured Disp (mm)": pd.to_numeric(raw_tt["Relative Shortening Δw = w0 - w(z) (mm)"], errors="coerce"),
+                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
+        else:
+            st.session_state["sc_tt_abs_df"] = st.data_editor(
+                st.session_state["sc_tt_abs_df"],
+                num_rows="dynamic",
+                use_container_width=True,
+                hide_index=True,
+                key="sc_tt_abs_editor",
+                column_config={
+                    "Tell-Tale Anchor Depth z (m)": st.column_config.NumberColumn("Tell-Tale Anchor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
+                    "Absolute Settlement w(z) (mm)": st.column_config.NumberColumn("Absolute Settlement w(z) (mm)", min_value=0.0, step=0.1, format="%.2f"),
+                },
+            )
+            raw_tt = st.session_state["sc_tt_abs_df"].dropna().copy()
+            if len(raw_tt) > 0:
+                active_tt_df = pd.DataFrame({
+                    "Depth z (m)": pd.to_numeric(raw_tt["Tell-Tale Anchor Depth z (m)"], errors="coerce"),
+                    "Measured Disp (mm)": pd.to_numeric(raw_tt["Absolute Settlement w(z) (mm)"], errors="coerce"),
+                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
 
 else:
     st.markdown("### Mode 3: Back-Analysis & Site Calibration (Known Stratigraphy & Pile Properties)")
@@ -1084,21 +1217,75 @@ if len(layers_df) > 0:
                 fontname="Times New Roman",
             )
 
-    line1 = ax_load.plot(P_node, depths, marker="^", markersize=7, linewidth=2.6, color="#8e44ad", label="Axial Load P(z) [kN]")
+    line1 = ax_load.plot(P_node, depths, marker="^", markersize=7, linewidth=2.6, color="#8e44ad", label="Model: Axial Load P(z) [kN]")
+    max_p_plot = max(float(P_node.item(0)) * 1.15, 50.0)
+    max_w_plot_top = max(float(w_total_node.item(0)) * 1000.0 * 1.15, 1.0)
+
+    rmse_messages = []
+    if work_mode == "Mode 2: Field Load Test Comparison & Verification" and len(active_sg_df) > 0:
+        z_sg = active_sg_df["Depth z (m)"].values.astype(float)
+        p_sg = active_sg_df["Force P(z) (kN)"].values.astype(float)
+        p_model_interp = np.interp(z_sg, depths, P_node)
+        rmse_p = float(np.sqrt(np.mean((p_model_interp - p_sg) ** 2)))
+        rmse_messages.append(f"Strain Gauge Axial Force RMSE = {rmse_p:.1f} kN ({len(z_sg)} sensors)")
+        max_p_plot = max(max_p_plot, float(np.max(p_sg)) * 1.15)
+        sg_lbl = "Measured: Strain Gauges P(z) [kN]" if sg_input_mode == "Measured Axial Force P(z) [kN]" else "Measured: Strain Gauges (Converted from με) [kN]"
+        line1_meas = ax_load.plot(
+            p_sg,
+            z_sg,
+            "v--",
+            markersize=8,
+            markerfacecolor="#f1c40f",
+            markeredgecolor="#4a235a",
+            color="#6c3483",
+            linewidth=1.8,
+            zorder=7,
+            label=sg_lbl,
+        )
+        line1 = line1 + line1_meas
+
     ax_load.set_xlabel("Axial Load Along Pile P(z) [kN]", color="#8e44ad", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
     ax_load.tick_params(axis="x", labelcolor="#8e44ad")
-    ax_load.set_ylabel("Depth z [m]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_load.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
     ax_load.set_ylim(depths[-1], 0.0)
-    ax_load.set_xlim(0.0, max(float(P_node.item(0)) * 1.15, 50.0))
+    ax_load.set_xlim(0.0, max_p_plot)
     ax_load.grid(True, linestyle="--", alpha=0.45)
 
     ax_disp = ax_load.twiny()
     line2 = ax_disp.plot(
-        w_total_node * 1000.0, depths, marker="o", markersize=6, linestyle="-.", linewidth=2.4, color="#1f497d", label="Total Settlement w(z) [mm]"
+        w_total_node * 1000.0, depths, marker="o", markersize=6, linestyle="-.", linewidth=2.4, color="#1f497d", label="Model: Total Settlement w(z) [mm]"
     )
+
+    if work_mode == "Mode 2: Field Load Test Comparison & Verification" and len(active_tt_df) > 0:
+        z_tt = active_tt_df["Depth z (m)"].values.astype(float)
+        raw_w_tt = active_tt_df["Measured Disp (mm)"].values.astype(float)
+        if tt_ref_mode == "Relative to Pile Head: Δw = w0 - w(z) [mm]":
+            w_abs_tt = np.maximum(w0_tot_eval - raw_w_tt, 0.0)
+            tt_lbl = "Measured: Tell-Tales w(z) = w0 - Δw [mm]"
+        else:
+            w_abs_tt = raw_w_tt
+            tt_lbl = "Measured: Tell-Tales Absolute w(z) [mm]"
+        w_model_interp = np.interp(z_tt, depths, w_total_node * 1000.0)
+        rmse_w = float(np.sqrt(np.mean((w_model_interp - w_abs_tt) ** 2)))
+        rmse_messages.append(f"Tell-Tale Depth Settlement RMSE = {rmse_w:.2f} mm ({len(z_tt)} sensors)")
+        max_w_plot_top = max(max_w_plot_top, float(np.max(w_abs_tt)) * 1.15)
+        line2_meas = ax_disp.plot(
+            w_abs_tt,
+            z_tt,
+            "D:",
+            markersize=7.5,
+            markerfacecolor="#2ecc71",
+            markeredgecolor="#154360",
+            color="#117864",
+            linewidth=1.8,
+            zorder=7,
+            label=tt_lbl,
+        )
+        line2 = line2 + line2_meas
+
     ax_disp.set_xlabel("Settlement Along Pile w(z) [mm]", color="#1f497d", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
     ax_disp.tick_params(axis="x", labelcolor="#1f497d")
-    ax_disp.set_xlim(0.0, max(float(w_total_node.item(0)) * 1000.0 * 1.15, 1.0))
+    ax_disp.set_xlim(0.0, max_w_plot_top)
 
     lines = line1 + line2
     labels = [l.get_label() for l in lines]
@@ -1112,6 +1299,8 @@ if len(layers_df) > 0:
     )
     plt.tight_layout()
     st.pyplot(fig_comb)
+    if len(rmse_messages) > 0:
+    st.success("Depth Instrumentation Verification Fit:  " + "   |   ".join(rmse_messages))
 
     st.markdown("---")
     st.subheader("4. Direct Shear Curves (τ - Δx) & Current Layer Operating Points")
@@ -1232,6 +1421,27 @@ if len(layers_df) > 0:
         ws_curve.write(0, 0, "Prof. Uri Komornik", prof_fmt)
         ws_curve.write(1, 0, "Calculated Load-Settlement Curve Points", title_fmt)
         ws_curve.set_column("A:F", 24)
+        if work_mode == "Mode 2: Field Load Test Comparison & Verification" and (len(active_sg_df) > 0 or len(active_tt_df) > 0):
+            ws_inst = workbook.add_worksheet("Depth Instrumentation")
+            ws_inst.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+            ws_inst.write(1, 0, f"Field Depth Instrumentation Comparison (Evaluation Load P0 = {p0_eval:,.1f} kN)", title_fmt)
+            ws_inst.set_column("A:E", 24)
+            next_r = 3
+            if len(active_sg_df) > 0:
+                sg_xl = active_sg_df.copy()
+                sg_xl["Model Force P(z) (kN)"] = np.round(np.interp(sg_xl["Depth z (m)"].values, depths, P_node), 1)
+                sg_xl["Diff (Meas - Model) (kN)"] = np.round(sg_xl["Force P(z) (kN)"] - sg_xl["Model Force P(z) (kN)"], 1)
+                sg_xl.to_excel(writer, sheet_name="Depth Instrumentation", startrow=next_r, index=False)
+                next_r += len(sg_xl) + 3
+            if len(active_tt_df) > 0:
+                tt_xl = active_tt_df.copy()
+                z_t_vals = tt_xl["Depth z (m)"].values
+                raw_t_vals = tt_xl["Measured Disp (mm)"].values
+                w_abs_vals = np.maximum(w0_tot_eval - raw_t_vals, 0.0) if tt_ref_mode == "Relative to Pile Head: Δw = w0 - w(z) [mm]" else raw_t_vals
+                tt_xl["Measured Abs. w(z) (mm)"] = np.round(w_abs_vals, 2)
+                tt_xl["Model Abs. w(z) (mm)"] = np.round(np.interp(z_t_vals, depths, w_total_node * 1000.0), 2)
+                tt_xl["Diff (Meas - Model) (mm)"] = np.round(tt_xl["Measured Abs. w(z) (mm)"] - tt_xl["Model Abs. w(z) (mm)"], 2)
+                tt_xl.to_excel(writer, sheet_name="Depth Instrumentation", startrow=next_r, index=False)
 
         if "sim_10_df" in st.session_state:
             sim_export_df = st.session_state["sim_10_df"]
