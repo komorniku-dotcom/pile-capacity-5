@@ -575,20 +575,154 @@ if "st_field_test_df" not in st.session_state:
         columns=("Measured Uplift Load T0 (kN)", "Measured Head Uplift w0 (mm)"),
     )
 
+if "st_sg_force_df" not in st.session_state:
+    st.session_state["st_sg_force_df"] = pd.DataFrame.from_records(
+        ((2.0, 420.0), (5.0, 240.0), (8.0, 95.0), (10.0, 0.0)),
+        columns=("Sensor Depth z (m)", "Measured Tensile Force T(z) (kN)"),
+    )
+
+if "st_sg_strain_df" not in st.session_state:
+    st.session_state["st_sg_strain_df"] = pd.DataFrame.from_records(
+        ((2.0, 49.5), (5.0, 28.3), (8.0, 11.2), (10.0, 0.0)),
+        columns=("Sensor Depth z (m)", "Measured Micro-Strain ε(z) (με)"),
+    )
+
+if "st_tt_rel_df" not in st.session_state:
+    st.session_state["st_tt_rel_df"] = pd.DataFrame.from_records(
+        ((3.0, 0.16), (6.0, 0.27), (10.0, 0.34)),
+        columns=("Tell-Tale Anchor Depth z (m)", "Relative Elongation Δw = w0 - w(z) (mm)"),
+    )
+
+if "st_tt_abs_df" not in st.session_state:
+    st.session_state["st_tt_abs_df"] = pd.DataFrame.from_records(
+        ((3.0, 1.85), (6.0, 1.74), (10.0, 1.67)),
+        columns=("Tell-Tale Anchor Depth z (m)", "Absolute Uplift w(z) (mm)"),
+    )
+
+sg_input_mode = "Measured Tensile Force T(z) [kN]"
+tt_ref_mode = "Relative to Pile Head: Δw = w0 - w(z) [mm]"
+active_sg_df = pd.DataFrame(columns=("Depth z (m)", "Force T(z) (kN)"))
+active_tt_df = pd.DataFrame(columns=("Depth z (m)", "Measured Disp (mm)"))
+
 if work_mode == "Mode 1: Forward Prediction (Lab & Pressuremeter Data)":
     field_test_df = pd.DataFrame(columns=("Measured Uplift Load T0 (kN)", "Measured Head Uplift w0 (mm)"))
 
 elif work_mode == "Mode 2: Field Uplift Test Comparison & Verification":
-    st.markdown("### Field Uplift Test Data (Verification Against Calculated Curve)")
-    st.caption("Enter measured field uplift load-displacement points below to overlay on the model curve.")
+    st.markdown("### Field Uplift Test Data (Head & Depth Instrumentation Verification)")
+    st.caption("Add or remove rows freely to match the exact number and depths of sensors installed in your field uplift test.")
+
+    st.markdown("#### A. Pile Head Uplift Load-Displacement Measurements (T0 vs. w0)")
     st.session_state["st_field_test_df"] = st.data_editor(
         st.session_state["st_field_test_df"],
         num_rows="dynamic",
         use_container_width=True,
         hide_index=True,
         key="st_field_editor_mode2",
+        column_config={
+            "Measured Uplift Load T0 (kN)": st.column_config.NumberColumn("Measured Uplift Load T0 (kN)", min_value=0.0, step=50.0, format="%.1f"),
+            "Measured Head Uplift w0 (mm)": st.column_config.NumberColumn("Measured Head Uplift w0 (mm)", min_value=0.0, step=0.1, format="%.2f"),
+        },
     )
     field_test_df = st.session_state["st_field_test_df"].copy()
+
+    st.markdown("#### B. Depth Instrumentation Measurements (At Selected Evaluation Uplift Load T0)")
+    inst_c1, inst_c2 = st.columns(2)
+    A_pile_inst = np.pi * (D ** 2) / 4.0
+
+    with inst_c1:
+        st.markdown("**1. Strain Gauges — Tensile Force T(z) or Micro-Strain ε(z)**")
+        sg_input_mode = st.radio(
+            "Strain Gauge Input Unit:",
+            ("Measured Tensile Force T(z) [kN]", "Measured Micro-Strain ε(z) [με]"),
+            horizontal=True,
+            key="st_sg_unit_radio",
+        )
+        if sg_input_mode == "Measured Tensile Force T(z) [kN]":
+            st.session_state["st_sg_force_df"] = st.data_editor(
+                st.session_state["st_sg_force_df"],
+                num_rows="dynamic",
+                use_container_width=True,
+                hide_index=True,
+                key="st_sg_force_editor",
+                column_config={
+                    "Sensor Depth z (m)": st.column_config.NumberColumn("Sensor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
+                    "Measured Tensile Force T(z) (kN)": st.column_config.NumberColumn("Measured Tensile Force T(z) (kN)", min_value=0.0, step=10.0, format="%.1f"),
+                },
+            )
+            raw_sg = st.session_state["st_sg_force_df"].dropna().copy()
+            if len(raw_sg) > 0:
+                active_sg_df = pd.DataFrame({
+                    "Depth z (m)": pd.to_numeric(raw_sg["Sensor Depth z (m)"], errors="coerce"),
+                    "Force T(z) (kN)": pd.to_numeric(raw_sg["Measured Tensile Force T(z) (kN)"], errors="coerce"),
+                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
+        else:
+            st.session_state["st_sg_strain_df"] = st.data_editor(
+                st.session_state["st_sg_strain_df"],
+                num_rows="dynamic",
+                use_container_width=True,
+                hide_index=True,
+                key="st_sg_strain_editor",
+                column_config={
+                    "Sensor Depth z (m)": st.column_config.NumberColumn("Sensor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
+                    "Measured Micro-Strain ε(z) (με)": st.column_config.NumberColumn("Measured Micro-Strain ε(z) (με)", min_value=0.0, step=5.0, format="%.1f"),
+                },
+            )
+            raw_sg = st.session_state["st_sg_strain_df"].dropna().copy()
+            if len(raw_sg) > 0:
+                eps_vals = pd.to_numeric(raw_sg["Measured Micro-Strain ε(z) (με)"], errors="coerce")
+                t_conv = eps_vals * 1e-6 * E * A_pile_inst
+                active_sg_df = pd.DataFrame({
+                    "Depth z (m)": pd.to_numeric(raw_sg["Sensor Depth z (m)"], errors="coerce"),
+                    "Force T(z) (kN)": t_conv,
+                    "Micro-Strain (με)": eps_vals,
+                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
+                st.caption(f"Auto-converted to Tension via T = ε · 10⁻⁶ · E · A (E·A = {E * A_pile_inst:,.0f} kN).")
+
+    with inst_c2:
+        st.markdown("**2. Tell-Tales — Depth Uplift Measurements**")
+        tt_ref_mode = st.radio(
+            "Tell-Tale Reference Datum:",
+            ("Relative to Pile Head: Δw = w0 - w(z) [mm]", "Absolute Uplift: w(z) [mm]"),
+            horizontal=True,
+            key="st_tt_ref_radio",
+        )
+        if tt_ref_mode == "Relative to Pile Head: Δw = w0 - w(z) [mm]":
+            st.session_state["st_tt_rel_df"] = st.data_editor(
+                st.session_state["st_tt_rel_df"],
+                num_rows="dynamic",
+                use_container_width=True,
+                hide_index=True,
+                key="st_tt_rel_editor",
+                column_config={
+                    "Tell-Tale Anchor Depth z (m)": st.column_config.NumberColumn("Tell-Tale Anchor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
+                    "Relative Elongation Δw = w0 - w(z) (mm)": st.column_config.NumberColumn("Relative Elongation Δw = w0 - w(z) (mm)", min_value=0.0, step=0.05, format="%.2f"),
+                },
+            )
+            raw_tt = st.session_state["st_tt_rel_df"].dropna().copy()
+            if len(raw_tt) > 0:
+                active_tt_df = pd.DataFrame({
+                    "Depth z (m)": pd.to_numeric(raw_tt["Tell-Tale Anchor Depth z (m)"], errors="coerce"),
+                    "Measured Disp (mm)": pd.to_numeric(raw_tt["Relative Elongation Δw = w0 - w(z) (mm)"], errors="coerce"),
+                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
+        else:
+            st.session_state["st_tt_abs_df"] = st.data_editor(
+                st.session_state["st_tt_abs_df"],
+                num_rows="dynamic",
+                use_container_width=True,
+                hide_index=True,
+                key="st_tt_abs_editor",
+                column_config={
+                    "Tell-Tale Anchor Depth z (m)": st.column_config.NumberColumn("Tell-Tale Anchor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
+                    "Absolute Uplift w(z) (mm)": st.column_config.NumberColumn("Absolute Uplift w(z) (mm)", min_value=0.0, step=0.1, format="%.2f"),
+                },
+            )
+            raw_tt = st.session_state["st_tt_abs_df"].dropna().copy()
+            if len(raw_tt) > 0:
+                active_tt_df = pd.DataFrame({
+                    "Depth z (m)": pd.to_numeric(raw_tt["Tell-Tale Anchor Depth z (m)"], errors="coerce"),
+                    "Measured Disp (mm)": pd.to_numeric(raw_tt["Absolute Uplift w(z) (mm)"], errors="coerce"),
+                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
+
 
 else:
     st.markdown("### Mode 3: Back-Analysis & Site Calibration (Known Stratigraphy & Pile Properties)")
@@ -1010,25 +1144,79 @@ if len(layers_df) > 0:
                 fontname="Times New Roman",
             )
 
-    line1 = ax_load.plot(T_node, depths, marker="^", markersize=7, linewidth=2.6, color="#8e44ad", label="Tensile Axial Load T(z) [kN]")
+    line1 = ax_load.plot(T_node, depths, marker="^", markersize=7, linewidth=2.6, color="#8e44ad", label="Model: Tensile Axial Load T(z) [kN]")
+    max_t_plot = max(float(T_node.item(0)) * 1.15, 50.0)
+    max_w_plot_top = max(float(w_total_node.item(0)) * 1000.0 * 1.15, 1.0)
+
+    rmse_messages = []
+    if work_mode == "Mode 2: Field Uplift Test Comparison & Verification" and len(active_sg_df) > 0:
+        z_sg = active_sg_df["Depth z (m)"].values.astype(float)
+        t_sg = active_sg_df["Force T(z) (kN)"].values.astype(float)
+        t_model_interp = np.interp(z_sg, depths, T_node)
+        rmse_t = float(np.sqrt(np.mean((t_model_interp - t_sg) ** 2)))
+        rmse_messages.append(f"Strain Gauge Tensile Force RMSE = {rmse_t:.1f} kN ({len(z_sg)} sensors)")
+        max_t_plot = max(max_t_plot, float(np.max(t_sg)) * 1.15)
+        sg_lbl = "Measured: Strain Gauges T(z) [kN]" if sg_input_mode == "Measured Tensile Force T(z) [kN]" else "Measured: Strain Gauges (Converted from με) [kN]"
+        line1_meas = ax_load.plot(
+            t_sg,
+            z_sg,
+            "v--",
+            markersize=8,
+            markerfacecolor="#f1c40f",
+            markeredgecolor="#4a235a",
+            color="#6c3483",
+            linewidth=1.8,
+            zorder=7,
+            label=sg_lbl,
+        )
+        line1 = line1 + line1_meas
+
     ax_load.set_xlabel("Tensile Axial Load Along Pile T(z) [kN]", color="#8e44ad", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
     ax_load.tick_params(axis="x", labelcolor="#8e44ad")
-    ax_load.set_ylabel("Depth z [m]", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
+    ax_load.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
     ax_load.set_ylim(depths[-1], 0.0)
-    ax_load.set_xlim(0.0, max(float(T_node.item(0)) * 1.15, 50.0))
+    ax_load.set_xlim(0.0, max_t_plot)
     ax_load.grid(True, linestyle="--", alpha=0.45)
 
     ax_disp = ax_load.twiny()
     line2 = ax_disp.plot(
-        w_total_node * 1000.0, depths, marker="o", markersize=6, linestyle="-.", linewidth=2.4, color="#1f497d", label="Upward Displacement w(z) [mm]"
+        w_total_node * 1000.0, depths, marker="o", markersize=6, linestyle="-.", linewidth=2.4, color="#1f497d", label="Model: Upward Displacement w(z) [mm]"
     )
+
+    if work_mode == "Mode 2: Field Uplift Test Comparison & Verification" and len(active_tt_df) > 0:
+        z_tt = active_tt_df["Depth z (m)"].values.astype(float)
+        raw_w_tt = active_tt_df["Measured Disp (mm)"].values.astype(float)
+        if tt_ref_mode == "Relative to Pile Head: Δw = w0 - w(z) [mm]":
+            w_abs_tt = np.maximum(w0_tot_eval - raw_w_tt, 0.0)
+            tt_lbl = "Measured: Tell-Tales w(z) = w0 - Δw [mm]"
+        else:
+            w_abs_tt = raw_w_tt
+            tt_lbl = "Measured: Tell-Tales Absolute w(z) [mm]"
+        w_model_interp = np.interp(z_tt, depths, w_total_node * 1000.0)
+        rmse_w = float(np.sqrt(np.mean((w_model_interp - w_abs_tt) ** 2)))
+        rmse_messages.append(f"Tell-Tale Depth Uplift RMSE = {rmse_w:.2f} mm ({len(z_tt)} sensors)")
+        max_w_plot_top = max(max_w_plot_top, float(np.max(w_abs_tt)) * 1.15)
+        line2_meas = ax_disp.plot(
+            w_abs_tt,
+            z_tt,
+            "D:",
+            markersize=7.5,
+            markerfacecolor="#2ecc71",
+            markeredgecolor="#154360",
+            color="#117864",
+            linewidth=1.8,
+            zorder=7,
+            label=tt_lbl,
+        )
+        line2 = line2 + line2_meas
+
     ax_disp.set_xlabel("Upward Displacement Along Pile w(z) [mm]", color="#1f497d", fontweight="bold", fontsize=10.5, fontname="Times New Roman")
     ax_disp.tick_params(axis="x", labelcolor="#1f497d")
-    ax_disp.set_xlim(0.0, max(float(w_total_node.item(0)) * 1000.0 * 1.15, 1.0))
+    ax_disp.set_xlim(0.0, max_w_plot_top)
 
     lines = line1 + line2
     labels = [l.get_label() for l in lines]
-    ax_load.legend(lines, labels, loc="lower right", frameon=True, facecolor="white", framealpha=0.9, fontsize=9.5)
+    ax_load.legend(lines, labels, loc="lower right", frameon=True, facecolor="white", framealpha=0.92, fontsize=9.0)
     ax_load.set_title(
         f"Uplift Load Transfer & Displacement Distribution (T0 = {t0_eval:,.1f} kN | w0 = {w0_tot_eval:.2f} mm)",
         fontsize=11.5,
@@ -1038,6 +1226,12 @@ if len(layers_df) > 0:
     )
     plt.tight_layout()
     st.pyplot(fig_comb)
+    if len(rmse_messages) > 0:
+        st.success("Depth Instrumentation Verification Fit:  " + "   |   ".join(rmse_messages))
+    if work_mode == "Mode 2: Field Uplift Test Comparison & Verification" and len(active_sg_df) > 0:
+        if float(active_sg_df["Force T(z) (kN)"].max()) > t0_eval + 1.0:
+            st.warning(f"Note: Max measured Strain Gauge tension ({float(active_sg_df['Force T(z) (kN)'].max()):,.1f} kN) exceeds the currently selected Evaluation Uplift Load T0 ({t0_eval:,.1f} kN). Adjust the T0 slider above to match the test load stage.")
+
 
     st.markdown("---")
     st.subheader("4. Direct Shear Curves (τ - Δx) & Current Layer Operating Points")
@@ -1157,6 +1351,27 @@ if len(layers_df) > 0:
         ws_curve.write(0, 0, "Prof. Uri Komornik", prof_fmt)
         ws_curve.write(1, 0, "Calculated Tension Load-Displacement Curve", title_fmt)
         ws_curve.set_column("A:E", 24)
+                if work_mode == "Mode 2: Field Uplift Test Comparison & Verification" and (len(active_sg_df) > 0 or len(active_tt_df) > 0):
+            ws_inst = workbook.add_worksheet("Depth Instrumentation")
+            ws_inst.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+            ws_inst.write(1, 0, f"Field Uplift Depth Instrumentation Comparison (Evaluation Load T0 = {t0_eval:,.1f} kN)", title_fmt)
+            ws_inst.set_column("A:E", 24)
+            next_r = 3
+            if len(active_sg_df) > 0:
+                sg_xl = active_sg_df.copy()
+                sg_xl["Model Tension T(z) (kN)"] = np.round(np.interp(sg_xl["Depth z (m)"].values, depths, T_node), 1)
+                sg_xl["Diff (Meas - Model) (kN)"] = np.round(sg_xl["Force T(z) (kN)"] - sg_xl["Model Tension T(z) (kN)"], 1)
+                sg_xl.to_excel(writer, sheet_name="Depth Instrumentation", startrow=next_r, index=False)
+                next_r += len(sg_xl) + 3
+            if len(active_tt_df) > 0:
+                tt_xl = active_tt_df.copy()
+                z_t_vals = tt_xl["Depth z (m)"].values
+                raw_t_vals = tt_xl["Measured Disp (mm)"].values
+                w_abs_vals = np.maximum(w0_tot_eval - raw_t_vals, 0.0) if tt_ref_mode == "Relative to Pile Head: Δw = w0 - w(z) [mm]" else raw_t_vals
+                tt_xl["Measured Abs. w(z) (mm)"] = np.round(w_abs_vals, 2)
+                tt_xl["Model Abs. w(z) (mm)"] = np.round(np.interp(z_t_vals, depths, w_total_node * 1000.0), 2)
+                tt_xl["Diff (Meas - Model) (mm)"] = np.round(tt_xl["Measured Abs. w(z) (mm)"] - tt_xl["Model Abs. w(z) (mm)"], 2)
+                tt_xl.to_excel(writer, sheet_name="Depth Instrumentation", startrow=next_r, index=False)
 
         if "sim_t10_df" in st.session_state:
             st.session_state["sim_t10_df"].to_excel(writer, sheet_name="10-Step Uplift Sim", startrow=2, index=False)
