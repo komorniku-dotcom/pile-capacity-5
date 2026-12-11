@@ -1257,7 +1257,7 @@ if len(layers_df) > 0:
         line_col = cmap(i % 10)
         lbl = f"L{i+1}: {s_type} ({z_top:.2f}-{z_bot:.2f}m) | τ_mob={t_mob_seg.item(i):.1f} kPa"
         ax_ds.plot(w_grid_mm, tau_curve, color=line_col, linewidth=2.0, label=lbl)
-
+ 
         w_op_mm = 0.5 * (float(w_total_node.item(i)) + float(w_total_node.item(i + 1))) * 1000.0
         t_op = float(t_mob_seg.item(i))
         ax_ds.scatter([w_op_mm], [t_op], color="red", edgecolor="black", s=65, zorder=6)
