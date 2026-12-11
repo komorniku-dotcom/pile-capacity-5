@@ -1,9 +1,10 @@
 import io
 import matplotlib.patches as patches
-import matplotlib.pyplot as "Mode 2
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
+
 from interface_lab_library import MATERIAL_PROPS, SOIL_COLORS, build_layered_profile_df, get_interface_params, render_shared_soil_toolbar
 
 st.set_page_config(page_title="Pile Geomechanical Model - Solid Compression", layout="wide")
