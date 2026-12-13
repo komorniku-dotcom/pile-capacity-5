@@ -845,13 +845,13 @@ else:
             }
 
         if "bc_ba_result" in st.session_state:
-        ba_res = st.session_state["bc_ba_result"]
-        st.success(
+            ba_res = st.session_state["bc_ba_result"]
+            st.success(
             f"Back-Analysis Complete (Test Barrette {ba_res['B_test']}m×{ba_res['Lw_test']}m, H={ba_res['H_test']}m): "
             f"λ_σ = {ba_res['lam_s']:.3f} | λ_base = {ba_res['lam_b']:.3f} | RMSE = {ba_res['rmse']:.2f} mm"
-        )
-        st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
-        if st.button("Save & Apply Calibrated Site Profile to Active Design"):
+            )
+            st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
+            if st.button("Save & Apply Calibrated Site Profile to Active Design"):
             st.session_state["bc_layers_df"] = ba_res["cal_df"].copy()
             lb_val = ba_res["lam_b"]
             st.session_state["bc_q_ult"] = round(float(st.session_state["bc_q_ult"]) * lb_val, 1)
