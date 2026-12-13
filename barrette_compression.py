@@ -627,7 +627,7 @@ if "bc_tt_abs_df" not in st.session_state:
             columns=("Tell-Tale Anchor Depth z (m)", "Absolute Settlement w(z) (mm)"),
         )
 
-    sg_input_mode = "Measured Axial Force P(z) [kN]"
+sg_input_mode = "Measured Axial Force P(z) [kN]"
 
 tt_ref_mode = "Relative to Pile Head: Δw = w0 - w(z) [mm]"
 active_sg_df = pd.DataFrame(columns=("Depth z (m)", "Force P(z) (kN)"))
