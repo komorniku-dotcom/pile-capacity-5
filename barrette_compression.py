@@ -852,12 +852,12 @@ else:
             )
             st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
             if st.button("Save & Apply Calibrated Site Profile to Active Design"):
-            st.session_state["bc_layers_df"] = ba_res["cal_df"].copy()
-            lb_val = ba_res["lam_b"]
-            st.session_state["bc_q_ult"] = round(float(st.session_state["bc_q_ult"]) * lb_val, 1)
-            st.session_state["bc_k_init"] = round(float(st.session_state["bc_k_init"]) * lb_val, 1)
-            st.session_state["bc_B_parab"] = round(float(st.session_state["bc_B_parab"]) * lb_val, 1)
-            st.rerun()
+                st.session_state["bc_layers_df"] = ba_res["cal_df"].copy()
+                lb_val = ba_res["lam_b"]
+                st.session_state["bc_q_ult"] = round(float(st.session_state["bc_q_ult"]) * lb_val, 1)
+                st.session_state["bc_k_init"] = round(float(st.session_state["bc_k_init"]) * lb_val, 1)
+                st.session_state["bc_B_parab"] = round(float(st.session_state["bc_B_parab"]) * lb_val, 1)
+                st.rerun()
 
 
 if len(layers_df) > 0:
