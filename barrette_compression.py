@@ -602,33 +602,34 @@ if len(edited_df) > 0:
 full_soil_df = st.session_state["bc_layers_df"].copy().reset_index(drop=True)
 layers_df = slice_layers_to_pile_length(full_soil_df, H_wall)
 
-if "bc_field_df" not in st.session_state:
-    st.session_state["bc_field_df"] = pd.DataFrame.from_records(
-        ((0.0, 0.0), (2000.0, 1.5), (4000.0, 3.8), (6000.0, 7.5), (8000.0, 14.5)),
-        columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)"),
-    )
-_sg_force_df" not in st.session_state:
-    st.session_state["bc_sg_force_df"] = pd.DataFrame.from_records(
-        ((3.0, 4800.0), (7.0, 3200.0), (11.0, 1650.0), (15.0, 520.0)),
-        columns=("Sensor Depth z (m)", "Measured Axial Force P(z) (kN)"),
-    )
-_sg_strain_df" not in st.session_state:
-    st.session_state["bc_sg_strain_df"] = pd.DataFrame.from_records(
-        ((3.0, 80.0), (7.0, 53.0), (11.0, 27.5), (15.0, 8.7)),
-        columns=("Sensor Depth z (m)", "Measured Micro-Strain ε(z) (με)"),
-    )
-_tt_rel_df" not in st.session_state:
-    st.session_state["bc_tt_rel_df"] = pd.DataFrame.from_records(
-        ((4.0, 0.42), (9.0, 0.85), (15.0, 1.25)),
-        columns=("Tell-Tale Anchor Depth z (m)", "Relative Shortening Δw = w0 - w(z) (mm)"),
-    )
-_tt_abs_df" not in st.session_state:
-    st.session_state["bc_tt_abs_df"] = pd.DataFrame.from_records(
-        ((4.0, 3.38), (9.0, 2.95), (15.0, 2.55)),
-        columns=("Tell-Tale Anchor Depth z (m)", "Absolute Settlement w(z) (mm)"),
-    )
+    if "bc_field_df" not in st.session_state:
+        st.session_state["bc_field_df"] = pd.DataFrame.from_records(
+            ((0.0, 0.0), (2000.0, 1.5), (4000.0, 3.8), (6000.0, 7.5), (8000.0, 14.5)),
+            columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)"),
+        )
+    if "bc_sg_force_df" not in st.session_state:
+        st.session_state["bc_sg_force_df"] = pd.DataFrame.from_records(
+            ((3.0, 4800.0), (7.0, 3200.0), (11.0, 1650.0), (15.0, 520.0)),
+            columns=("Sensor Depth z (m)", "Measured Axial Force P(z) (kN)"),
+        )
+    if "bc_sg_strain_df" not in st.session_state:
+        st.session_state["bc_sg_strain_df"] = pd.DataFrame.from_records(
+            ((3.0, 80.0), (7.0, 53.0), (11.0, 27.5), (15.0, 8.7)),
+            columns=("Sensor Depth z (m)", "Measured Micro-Strain ε(z) (με)"),
+        )
+    if "bc_tt_rel_df" not in st.session_state:
+        st.session_state["bc_tt_rel_df"] = pd.DataFrame.from_records(
+            ((4.0, 0.42), (9.0, 0.85), (15.0, 1.25)),
+            columns=("Tell-Tale Anchor Depth z (m)", "Relative Shortening Δw = w0 - w(z) (mm)"),
+        )
+    if "bc_tt_abs_df" not in st.session_state:
+        st.session_state["bc_tt_abs_df"] = pd.DataFrame.from_records(
+            ((4.0, 3.38), (9.0, 2.95), (15.0, 2.55)),
+            columns=("Tell-Tale Anchor Depth z (m)", "Absolute Settlement w(z) (mm)"),
+        )
 
-sg_input_mode = "Measured Axial Force P(z) [kN]"
+    sg_input_mode = "Measured Axial Force P(z) [kN]"
+
 tt_ref_mode = "Relative to Pile Head: Δw = w0 - w(z) [mm]"
 active_sg_df = pd.DataFrame(columns=("Depth z (m)", "Force P(z) (kN)"))
 active_tt_df = pd.DataFrame(columns=("Depth z (m)", "Measured Disp (mm)"))
