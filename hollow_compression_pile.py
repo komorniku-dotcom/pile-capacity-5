@@ -1375,7 +1375,7 @@ if len(layers_df) > 0:
     st.pyplot(fig_ds)
 
     st.markdown("---")
-        st.subheader("5. Export Full Hollow Pile Engineering Report to Excel (Print-Ready)")
+    st.subheader("5. Export Full Hollow Pile Engineering Report to Excel (Print-Ready)")
 
     if st.button("Prepare & Generate Full Hollow Pile Excel Report (.xlsx)", type="primary"):
         excel_buffer = io.BytesIO()
