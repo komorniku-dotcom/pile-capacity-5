@@ -988,7 +988,7 @@ if len(layers_df) > 0:
         Pbase_list.append(float(res_p[13]))
         cum_fric_list.append(float(res_p[10].item(-1)))
 
-    wb_grid = np.linspace(0.0001, 0.08, 220)
+    wb_grid = np.linspace(0.0001, 0.08, 45)
     peak_capacity = max(P0_list) if len(P0_list) > 0 else 0.0
     for wb in wb_grid:
         res_b = run_hollow_compression_from_base(
@@ -1375,146 +1375,168 @@ if len(layers_df) > 0:
     st.pyplot(fig_ds)
 
     st.markdown("---")
-    st.subheader("5. Export Full Hollow Pile Engineering Report to Excel (Print-Ready)")
+        st.subheader("5. Export Full Hollow Pile Engineering Report to Excel (Print-Ready)")
 
-    excel_buffer = io.BytesIO()
-    with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
-        workbook = writer.book
+    if st.button("Prepare & Generate Full Hollow Pile Excel Report (.xlsx)", type="primary"):
+        excel_buffer = io.BytesIO()
+        with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
+            workbook = writer.book
 
-        summary_rows = (
-            ("Analysis Mode", "Hollow Pile - Compression (Pure Physics)"),
-            ("Pile Material", pile_mat),
-            ("Elastic Modulus E (kPa)", f"{E:,.0f}"),
-            ("Outer Diameter D_out (m)", f"{D_out:.3f}"),
-            ("Wall Thickness t_wall (mm)", f"{t_wall_mm:.1f}"),
-            ("Inner Diameter D_in (m)", f"{D_in:.3f}"),
-            ("Annular Wall Area A_wall (m²)", f"{A_wall:.4f}"),
-            ("Operator-Set Pile Length L (m)", f"{L_pile:.2f}"),
-            ("End & Plug Condition", end_mode),
-            ("Internal Soil Plug Height H_plug (m)", f"{H_plug:.2f}"),
-            ("Active Plug Behavior", plug_status_eval),
-            ("Evaluation Head Load P0 (kN)", f"{p0_eval:,.1f}"),
-            ("Mobilized Base Load P_base (kN)", f"{P_base_eval:,.1f}"),
-            ("Total Head Settlement w0 (mm)", f"{w0_tot_eval:.2f}"),
-            ("Ultimate Capacity P_ult (kN)", f"{peak_capacity:,.1f}"),
-            ("Ultimate Capacity P_ult (kN)", f"{peak_capacity:,.1f}"),
-            (
-                "Back-Analysis Site Calibration",
-                f"λ_σ = {st.session_state['hc_ba_result']['lam_s']:.3f}, λ_base = {st.session_state['hc_ba_result']['lam_b']:.3f} (RMSE={st.session_state['hc_ba_result']['rmse']:.2f} mm)"
-                if "hc_ba_result" in st.session_state
-                else "Not Applied (Initial Lab/Pressuremeter Data)",
-            ),
-        )
-
-        summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
-        summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
-
-        export_layers_df = pd.DataFrame({
-            "Layer": range(1, len(layers_df) + 1),
-            "Soil Type": layers_df["Soil Type"],
-            "Depth (m)": [f"{depths[i]:.2f} - {depths[i+1]:.2f}" for i in range(len(layers_df))],
-            "Displacement (mm)": w_total_node[:-1] * 1000.0,
-            "Elastic Shortening (mm)": dw_elastic_seg * 1000.0,
-            "Mobilized Shear (kPa)": t_mob_seg,
-            "Outer Friction (kN)": F_out_seg,
-            "Inner Plug Friction (kN)": F_in_seg,
-            "Axial Load at Top (kN)": P_node[:-1],
-            "Wall Stress (MPa)": (P_node[:-1] / A_wall) / 1000.0,
-            "State": state_seg,
-        })
-        export_layers_df.to_excel(writer, sheet_name="Summary & Results", startrow=20, index=False)
-
-        ws_res = writer.sheets["Summary & Results"]
-        prof_fmt = workbook.add_format({"bold": True, "font_size": 16, "font_color": "#2e86c1", "font_name": "Times New Roman"})
-        title_fmt = workbook.add_format({"bold": True, "font_size": 13, "font_color": "#1f497d", "font_name": "Times New Roman"})
-
-        ws_res.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_res.write(1, 0, "Hollow Pile (Compression) Geomechanical Report", title_fmt)
-        ws_res.set_column("A:B", 30)
-        ws_res.set_column("C:L", 16)
-        ws_res.set_landscape()
-        ws_res.fit_to_pages(1, 0)
-
-        full_soil_df.to_excel(writer, sheet_name="Soil Input Data", startrow=2, index=False)
-        ws_in = writer.sheets["Soil Input Data"]
-        ws_in.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_in.write(1, 0, "Input Soil Profile & Pressuremeter Parameters", title_fmt)
-
-        curve_df = pd.DataFrame({
-            "Head Load P0 (kN)": P0_list,
-            "Total Head Settlement w0 (mm)": w0_tot_list,
-            "Elastic Shortening (mm)": w0_el_list,
-            "Shaft/Base Slip (mm)": w0_fr_list,
-            "Base Load P_base (kN)": Pbase_list,
-            "Cumulative Shaft Friction (kN)": cum_fric_list,
-        })
-        curve_df.to_excel(writer, sheet_name="Load-Settlement Curve", startrow=2, index=False)
-        ws_curve = writer.sheets["Load-Settlement Curve"]
-        ws_curve.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_curve.write(1, 0, "Calculated Hollow Pile Load-Settlement Curve", title_fmt)
-        ws_curve.set_column("A:F", 24)
-
-        if "sim_h10_df" in st.session_state:
-            st.session_state["sim_h10_df"].to_excel(writer, sheet_name="10-Step Load Sim", startrow=2, index=False)
-            ws_sim = writer.sheets["10-Step Load Sim"]
-            ws_sim.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-            ws_sim.write(1, 0, "10-Increment Simulated Hollow Pile Load Test", title_fmt)
-            ws_sim.set_column("A:G", 20)
-
-        if "sim_h10_profiles" in st.session_state and len(st.session_state["sim_h10_profiles"]) > 0:
-            prof_rows = []
-            for prof in st.session_state["sim_h10_profiles"]:
-                for z_val, w_val, sig_val, p_val in zip(prof["depths"], prof["w_mm"], prof["sigma_wall_kPa"], prof["P_kN"]):
-                    prof_rows.append({
-                        "Step": prof["step"],
-                        "Head Load P0 (kN)": round(prof["P0"], 1),
-                        "Depth z (m)": round(float(z_val), 2),
-                        "Displacement w(z) (mm)": round(float(w_val), 3),
-                        "Wall Stress σ_wall(z) (kPa)": round(float(sig_val), 1),
-                        "Axial Load P(z) (kN)": round(float(p_val), 1),
-                    })
-            pd.DataFrame(prof_rows).to_excel(writer, sheet_name="10-Step Depth Profiles", startrow=2, index=False)
-            ws_p10 = writer.sheets["10-Step Depth Profiles"]
-            ws_p10.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-            ws_p10.write(1, 0, "Depth Profiles Across Pre-Failure Load Steps", title_fmt)
-            ws_p10.set_column("A:F", 22)
-
-        ws_charts = workbook.add_worksheet("Engineering Charts")
-        ws_charts.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_charts.write(1, 0, "Hollow Pile (Compression) Graphical Output", title_fmt)
-        ws_charts.set_landscape()
-        ws_charts.fit_to_pages(1, 5)
-
-        chart_list = [
-            (fig_soil, "A4", 0.62),
-            (fig_ls, "J4", 0.62),
-            (fig_comb, "A30", 0.62),
-            (fig_ds, "A56", 0.62),
-        ]
-        if fig_10_for_excel is not None:
-            chart_list.append((fig_10_for_excel, "A82", 0.62))
-        if fig_10w_for_excel is not None:
-            chart_list.append((fig_10w_for_excel, "A108", 0.62))
-        if fig_10s_for_excel is not None:
-            chart_list.append((fig_10s_for_excel, "J108", 0.62))
-
-        for idx_c, (fig_obj, cell_pos, scale_val) in enumerate(chart_list):
-            img_buf = io.BytesIO()
-            fig_obj.savefig(img_buf, format="png", dpi=180, bbox_inches="tight")
-            img_buf.seek(0)
-            ws_charts.insert_image(
-                cell_pos,
-                f"chart_hc_{idx_c}.png",
-                {
-                    "image_data": img_buf,
-                    "x_scale": scale_val,
-                    "y_scale": scale_val,
-                },
+            summary_rows = (
+                ("Analysis Mode", "Hollow Pile - Compression (Pure Physics)"),
+                ("Pile Material", pile_mat),
+                ("Elastic Modulus E (kPa)", f"{E:,.0f}"),
+                ("Outer Diameter D_out (m)", f"{D_out:.3f}"),
+                ("Wall Thickness t_wall (mm)", f"{t_wall_mm:.1f}"),
+                ("Inner Diameter D_in (m)", f"{D_in:.3f}"),
+                ("Annular Wall Area A_wall (m²)", f"{A_wall:.4f}"),
+                ("Operator-Set Pile Length L (m)", f"{L_pile:.2f}"),
+                ("End & Plug Condition", end_mode),
+                ("Internal Soil Plug Height H_plug (m)", f"{H_plug:.2f}"),
+                ("Active Plug Behavior", plug_status_eval),
+                ("Evaluation Head Load P0 (kN)", f"{p0_eval:,.1f}"),
+                ("Mobilized Base Load P_base (kN)", f"{P_base_eval:,.1f}"),
+                ("Total Head Settlement w0 (mm)", f"{w0_tot_eval:.2f}"),
+                ("Ultimate Capacity P_ult (kN)", f"{peak_capacity:,.1f}"),
+                (
+                    "Back-Analysis Site Calibration",
+                    f"λ_σ = {st.session_state['hc_ba_result']['lam_s']:.3f}, λ_base = {st.session_state['hc_ba_result']['lam_b']:.3f} (RMSE={st.session_state['hc_ba_result']['rmse']:.2f} mm)"
+                    if "hc_ba_result" in st.session_state
+                    else "Not Applied (Initial Lab/Pressuremeter Data)",
+                ),
             )
 
-    st.download_button(
-        label="Download Full Hollow Pile Excel Report (.xlsx)",
-        data=excel_buffer.getvalue(),
-        file_name=f"Hollow_Compression_Pile_D{D_out}_L{L_pile:.1f}m.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
+            summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
+            summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
+
+            export_layers_df = pd.DataFrame({
+                "Layer": range(1, len(layers_df) + 1),
+                "Soil Type": layers_df["Soil Type"],
+                "Depth (m)": [f"{depths[i]:.2f} - {depths[i+1]:.2f}" for i in range(len(layers_df))],
+                "Displacement (mm)": w_total_node[:-1] * 1000.0,
+                "Elastic Shortening (mm)": dw_elastic_seg * 1000.0,
+                "Mobilized Shear (kPa)": t_mob_seg,
+                "Outer Friction (kN)": F_out_seg,
+                "Inner Plug Friction (kN)": F_in_seg,
+                "Axial Load at Top (kN)": P_node[:-1],
+                "Wall Stress (MPa)": (P_node[:-1] / A_wall) / 1000.0,
+                "State": state_seg,
+            })
+            export_layers_df.to_excel(writer, sheet_name="Summary & Results", startrow=20, index=False)
+
+            ws_res = writer.sheets["Summary & Results"]
+            prof_fmt = workbook.add_format({"bold": True, "font_size": 16, "font_color": "#2e86c1", "font_name": "Times New Roman"})
+            title_fmt = workbook.add_format({"bold": True, "font_size": 13, "font_color": "#1f497d", "font_name": "Times New Roman"})
+
+            ws_res.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+            ws_res.write(1, 0, "Hollow Pile (Compression) Geomechanical Report", title_fmt)
+            ws_res.set_column("A:B", 30)
+            ws_res.set_column("C:L", 16)
+            ws_res.set_landscape()
+            ws_res.fit_to_pages(1, 0)
+
+            full_soil_df.to_excel(writer, sheet_name="Soil Input Data", startrow=2, index=False)
+            ws_in = writer.sheets["Soil Input Data"]
+            ws_in.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+            ws_in.write(1, 0, "Input Soil Profile & Pressuremeter Parameters", title_fmt)
+
+            curve_df = pd.DataFrame({
+                "Head Load P0 (kN)": P0_list,
+                "Total Head Settlement w0 (mm)": w0_tot_list,
+                "Elastic Shortening (mm)": w0_el_list,
+                "Shaft/Base Slip (mm)": w0_fr_list,
+                "Base Load P_base (kN)": Pbase_list,
+                "Cumulative Shaft Friction (kN)": cum_fric_list,
+            })
+            curve_df.to_excel(writer, sheet_name="Load-Settlement Curve", startrow=2, index=False)
+            ws_curve = writer.sheets["Load-Settlement Curve"]
+            ws_curve.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+            ws_curve.write(1, 0, "Calculated Hollow Pile Load-Settlement Curve", title_fmt)
+            ws_curve.set_column("A:F", 24)
+
+            if work_mode == "Mode 2: Field Load Test Comparison & Verification" and (len(active_sg_df) > 0 or len(active_tt_df) > 0):
+                ws_inst = workbook.add_worksheet("Depth Instrumentation")
+                ws_inst.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+                ws_inst.write(1, 0, f"Hollow Pile Depth Instrumentation Comparison (Eval Load P0 = {p0_eval:,.1f} kN)", title_fmt)
+                ws_inst.set_column("A:E", 24)
+                next_r = 3
+                if len(active_sg_df) > 0:
+                    sg_xl = active_sg_df.copy()
+                    sg_xl["Model Force P(z) (kN)"] = np.round(np.interp(sg_xl["Depth z (m)"].values, depths, P_node), 1)
+                    sg_xl["Diff (Meas - Model) (kN)"] = np.round(sg_xl["Force P(z) (kN)"] - sg_xl["Model Force P(z) (kN)"], 1)
+                    sg_xl.to_excel(writer, sheet_name="Depth Instrumentation", startrow=next_r, index=False)
+                    next_r += len(sg_xl) + 3
+                if len(active_tt_df) > 0:
+                    tt_xl = active_tt_df.copy()
+                    z_t_vals = tt_xl["Depth z (m)"].values
+                    raw_t_vals = tt_xl["Measured Disp (mm)"].values
+                    w_abs_vals = np.maximum(w0_tot_eval - raw_t_vals, 0.0) if tt_ref_mode == "Relative to Pile Head: Δw = w0 - w(z) [mm]" else raw_t_vals
+                    tt_xl["Measured Abs. w(z) (mm)"] = np.round(w_abs_vals, 2)
+                    tt_xl["Model Abs. w(z) (mm)"] = np.round(np.interp(z_t_vals, depths, w_total_node * 1000.0), 2)
+                    tt_xl["Diff (Meas - Model) (mm)"] = np.round(tt_xl["Measured Abs. w(z) (mm)"] - tt_xl["Model Abs. w(z) (mm)"], 2)
+                    tt_xl.to_excel(writer, sheet_name="Depth Instrumentation", startrow=next_r, index=False)
+
+            if "sim_h10_df" in st.session_state:
+                st.session_state["sim_h10_df"].to_excel(writer, sheet_name="10-Step Load Sim", startrow=2, index=False)
+                ws_sim = writer.sheets["10-Step Load Sim"]
+                ws_sim.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+                ws_sim.write(1, 0, "10-Increment Simulated Hollow Pile Load Test", title_fmt)
+                ws_sim.set_column("A:G", 20)
+
+            if "sim_h10_profiles" in st.session_state and len(st.session_state["sim_h10_profiles"]) > 0:
+                prof_rows = []
+                for prof in st.session_state["sim_h10_profiles"]:
+                    for z_val, w_val, sig_val, p_val in zip(prof["depths"], prof["w_mm"], prof["sigma_wall_kPa"], prof["P_kN"]):
+                        prof_rows.append({
+                            "Step": prof["step"],
+                            "Head Load P0 (kN)": round(prof["P0"], 1),
+                            "Depth z (m)": round(float(z_val), 2),
+                            "Displacement w(z) (mm)": round(float(w_val), 3),
+                            "Wall Stress σ_wall(z) (kPa)": round(float(sig_val), 1),
+                            "Axial Load P(z) (kN)": round(float(p_val), 1),
+                        })
+                pd.DataFrame(prof_rows).to_excel(writer, sheet_name="10-Step Depth Profiles", startrow=2, index=False)
+                ws_p10 = writer.sheets["10-Step Depth Profiles"]
+                ws_p10.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+                ws_p10.write(1, 0, "Depth Profiles Across Pre-Failure Load Steps", title_fmt)
+                ws_p10.set_column("A:F", 22)
+
+            ws_charts = workbook.add_worksheet("Engineering Charts")
+            ws_charts.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+            ws_charts.write(1, 0, "Hollow Pile (Compression) Graphical Output", title_fmt)
+            ws_charts.set_landscape()
+            ws_charts.fit_to_pages(1, 5)
+
+            chart_list = [
+                (fig_soil, "A4", 0.62),
+                (fig_ls, "J4", 0.62),
+                (fig_comb, "A30", 0.62),
+                (fig_ds, "A56", 0.62),
+            ]
+            if fig_10_for_excel is not None:
+                chart_list.append((fig_10_for_excel, "A82", 0.62))
+            if fig_10w_for_excel is not None:
+                chart_list.append((fig_10w_for_excel, "A108", 0.62))
+            if fig_10s_for_excel is not None:
+                chart_list.append((fig_10s_for_excel, "J108", 0.62))
+
+            for idx_c, (fig_obj, cell_pos, scale_val) in enumerate(chart_list):
+                img_buf = io.BytesIO()
+                fig_obj.savefig(img_buf, format="png", dpi=140, bbox_inches="tight")
+                img_buf.seek(0)
+                ws_charts.insert_image(
+                    cell_pos,
+                    f"chart_hc_{idx_c}.png",
+                    {
+                        "image_data": img_buf,
+                        "x_scale": scale_val,
+                        "y_scale": scale_val,
+                    },
+                )
+
+        st.download_button(
+            label="Download Full Hollow Pile Excel Report (.xlsx)",
+            data=excel_buffer.getvalue(),
+            file_name=f"Hollow_Compression_Pile_D{D_out}_L{L_pile:.1f}m.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
