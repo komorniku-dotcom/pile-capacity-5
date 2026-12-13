@@ -844,7 +844,7 @@ else:
                 "H_test": H_test_ba,
             }
 
-    _ba_result" in st.session_state:
+        if "bc_ba_result" in st.session_state:
         ba_res = st.session_state["bc_ba_result"]
         st.success(
             f"Back-Analysis Complete (Test Barrette {ba_res['B_test']}m×{ba_res['Lw_test']}m, H={ba_res['H_test']}m): "
@@ -1307,7 +1307,7 @@ if len(layers_df) > 0:
                     z_t_vals = tt_xl["Depth z (m)"].values
                     raw_t_vals = tt_xl["Measured Disp (mm)"].values
                     w_abs_vals = np.maximum(w0_tot_eval - raw_t_vals, 0.0) if tt_ref_mode == "Relative to Pile Head: Δw = w0 - w(z) [mm]" else raw_t_vals
-                                        tt_xl["Measured Abs. w(z) (mm)"] = np.round(w_abs_vals, 2)
+                    tt_xl["Measured Abs. w(z) (mm)"] = np.round(w_abs_vals, 2)
                     tt_xl["Model Abs. w(z) (mm)"] = np.round(np.interp(z_t_vals, depths, w_total_node * 1000.0), 2)
                     tt_xl["Diff (Meas - Model) (mm)"] = np.round(tt_xl["Measured Abs. w(z) (mm)"] - tt_xl["Model Abs. w(z) (mm)"], 2)
                     tt_xl.to_excel(writer, sheet_name="Depth Instrumentation", startrow=next_r, index=False)
