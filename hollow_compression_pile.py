@@ -704,21 +704,148 @@ if "hc_field_test_df" not in st.session_state:
         ((0.0, 0.0), (500.0, 1.5), (1000.0, 4.2), (1500.0, 9.5), (2000.0, 19.0)),
         columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)"),
     )
+if "hc_sg_force_df" not in st.session_state:
+    st.session_state["hc_sg_force_df"] = pd.DataFrame.from_records(
+        ((2.0, 1150.0), (5.0, 780.0), (8.0, 390.0), (10.0, 150.0)),
+        columns=("Sensor Depth z (m)", "Measured Axial Force P(z) (kN)"),
+    )
+if "hc_sg_strain_df" not in st.session_state:
+    st.session_state["hc_sg_strain_df"] = pd.DataFrame.from_records(
+        ((2.0, 185.0), (5.0, 125.0), (8.0, 62.0), (10.0, 24.0)),
+        columns=("Sensor Depth z (m)", "Measured Micro-Strain ε(z) (με)"),
+    )
+if "hc_tt_rel_df" not in st.session_state:
+    st.session_state["hc_tt_rel_df"] = pd.DataFrame.from_records(
+        ((3.0, 0.45), (6.0, 0.80), (10.0, 1.10)),
+        columns=("Tell-Tale Anchor Depth z (m)", "Relative Shortening Δw = w0 - w(z) (mm)"),
+    )
+if "hc_tt_abs_df" not in st.session_state:
+    st.session_state["hc_tt_abs_df"] = pd.DataFrame.from_records(
+        ((3.0, 3.75), (6.0, 3.40), (10.0, 3.10)),
+        columns=("Tell-Tale Anchor Depth z (m)", "Absolute Settlement w(z) (mm)"),
+    )
+
+sg_input_mode = "Measured Axial Force P(z) [kN]"
+tt_ref_mode = "Relative to Pile Head: Δw = w0 - w(z) [mm]"
+active_sg_df = pd.DataFrame(columns=("Depth z (m)", "Force P(z) (kN)"))
+active_tt_df = pd.DataFrame(columns=("Depth z (m)", "Measured Disp (mm)"))
 
 if work_mode == "Mode 1: Forward Prediction (Lab & Pressuremeter Data)":
     field_test_df = pd.DataFrame(columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)"))
 
 elif work_mode == "Mode 2: Field Load Test Comparison & Verification":
-    st.markdown("### Field Compression Load Test Data (Verification Against Calculated Curve)")
-    st.caption("Enter measured field load-settlement points below to overlay on the model curve.")
+    st.markdown("### Field Compression Load Test Data (Head & Depth Instrumentation Verification)")
+    st.caption("Add or remove rows freely to match the exact number and depths of sensors installed in your hollow test pile.")
+    st.markdown("#### A. Pile Head Load-Settlement Measurements (P0 vs. w0)")
     st.session_state["hc_field_test_df"] = st.data_editor(
         st.session_state["hc_field_test_df"],
         num_rows="dynamic",
         use_container_width=True,
         hide_index=True,
         key="hc_field_editor_mode2",
+        column_config={
+            "Measured Head Load P0 (kN)": st.column_config.NumberColumn("Measured Head Load P0 (kN)", min_value=0.0, step=50.0, format="%.1f"),
+            "Measured Head Settlement w0 (mm)": st.column_config.NumberColumn("Measured Head Settlement w0 (mm)", min_value=0.0, step=0.1, format="%.2f"),
+        },
     )
     field_test_df = st.session_state["hc_field_test_df"].copy()
+
+    st.markdown("#### B. Depth Instrumentation Measurements (At Selected Evaluation Load P0)")
+    inst_c1, inst_c2 = st.columns(2)
+    with inst_c1:
+        st.markdown("**1. Strain Gauges — Axial Force P(z) or Micro-Strain ε(z)**")
+        sg_input_mode = st.radio(
+            "Strain Gauge Input Unit:",
+            ("Measured Axial Force P(z) [kN]", "Measured Micro-Strain ε(z) [με]"),
+            horizontal=True,
+            key="hc_sg_unit_radio",
+        )
+        if sg_input_mode == "Measured Axial Force P(z) [kN]":
+            st.session_state["hc_sg_force_df"] = st.data_editor(
+                st.session_state["hc_sg_force_df"],
+                num_rows="dynamic",
+                use_container_width=True,
+                hide_index=True,
+                key="hc_sg_force_editor",
+                column_config={
+                    "Sensor Depth z (m)": st.column_config.NumberColumn("Sensor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
+                    "Measured Axial Force P(z) (kN)": st.column_config.NumberColumn("Measured Axial Force P(z) (kN)", min_value=0.0, step=10.0, format="%.1f"),
+                },
+            )
+            raw_sg = st.session_state["hc_sg_force_df"].dropna().copy()
+            if len(raw_sg) > 0:
+                active_sg_df = pd.DataFrame({
+                    "Depth z (m)": pd.to_numeric(raw_sg["Sensor Depth z (m)"], errors="coerce"),
+                    "Force P(z) (kN)": pd.to_numeric(raw_sg["Measured Axial Force P(z) (kN)"], errors="coerce"),
+                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
+        else:
+            st.session_state["hc_sg_strain_df"] = st.data_editor(
+                st.session_state["hc_sg_strain_df"],
+                num_rows="dynamic",
+                use_container_width=True,
+                hide_index=True,
+                key="hc_sg_strain_editor",
+                column_config={
+                    "Sensor Depth z (m)": st.column_config.NumberColumn("Sensor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
+                    "Measured Micro-Strain ε(z) (με)": st.column_config.NumberColumn("Measured Micro-Strain ε(z) (με)", min_value=0.0, step=5.0, format="%.1f"),
+                },
+            )
+            raw_sg = st.session_state["hc_sg_strain_df"].dropna().copy()
+            if len(raw_sg) > 0:
+                eps_vals = pd.to_numeric(raw_sg["Measured Micro-Strain ε(z) (με)"], errors="coerce")
+                p_conv = eps_vals * 1e-6 * E * A_wall
+                active_sg_df = pd.DataFrame({
+                    "Depth z (m)": pd.to_numeric(raw_sg["Sensor Depth z (m)"], errors="coerce"),
+                    "Force P(z) (kN)": p_conv,
+                    "Micro-Strain (με)": eps_vals,
+                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
+            st.caption(f"Auto-converted via P = ε · 10⁻⁶ · E · A_wall (E·A_wall = {E * A_wall:,.0f} kN).")
+
+    with inst_c2:
+        st.markdown("**2. Tell-Tales — Depth Displacement Measurements**")
+        tt_ref_mode = st.radio(
+            "Tell-Tale Reference Datum:",
+            ("Relative to Pile Head: Δw = w0 - w(z) [mm]", "Absolute Settlement: w(z) [mm]"),
+            horizontal=True,
+            key="hc_tt_ref_radio",
+        )
+        if tt_ref_mode == "Relative to Pile Head: Δw = w0 - w(z) [mm]":
+            st.session_state["hc_tt_rel_df"] = st.data_editor(
+                st.session_state["hc_tt_rel_df"],
+                num_rows="dynamic",
+                use_container_width=True,
+                hide_index=True,
+                key="hc_tt_rel_editor",
+                column_config={
+                    "Tell-Tale Anchor Depth z (m)": st.column_config.NumberColumn("Tell-Tale Anchor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
+                    "Relative Shortening Δw = w0 - w(z) (mm)": st.column_config.NumberColumn("Relative Shortening Δw = w0 - w(z) (mm)", min_value=0.0, step=0.05, format="%.2f"),
+                },
+            )
+            raw_tt = st.session_state["hc_tt_rel_df"].dropna().copy()
+            if len(raw_tt) > 0:
+                active_tt_df = pd.DataFrame({
+                    "Depth z (m)": pd.to_numeric(raw_tt["Tell-Tale Anchor Depth z (m)"], errors="coerce"),
+                    "Measured Disp (mm)": pd.to_numeric(raw_tt["Relative Shortening Δw = w0 - w(z) (mm)"], errors="coerce"),
+                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
+        else:
+            st.session_state["hc_tt_abs_df"] = st.data_editor(
+                st.session_state["hc_tt_abs_df"],
+                num_rows="dynamic",
+                use_container_width=True,
+                hide_index=True,
+                key="hc_tt_abs_editor",
+                column_config={
+                    "Tell-Tale Anchor Depth z (m)": st.column_config.NumberColumn("Tell-Tale Anchor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
+                    "Absolute Settlement w(z) (mm)": st.column_config.NumberColumn("Absolute Settlement w(z) (mm)", min_value=0.0, step=0.1, format="%.2f"),
+                },
+            )
+            raw_tt = st.session_state["hc_tt_abs_df"].dropna().copy()
+            if len(raw_tt) > 0:
+                active_tt_df = pd.DataFrame({
+                    "Depth z (m)": pd.to_numeric(raw_tt["Tell-Tale Anchor Depth z (m)"], errors="coerce"),
+                    "Measured Disp (mm)": pd.to_numeric(raw_tt["Absolute Settlement w(z) (mm)"], errors="coerce"),
+                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
+
 
 else:
     st.markdown("### Mode 3: Back-Analysis & Site Calibration (Known Stratigraphy & Hollow Pile Properties)")
