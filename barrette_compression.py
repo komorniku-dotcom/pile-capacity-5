@@ -601,7 +601,6 @@ if len(edited_df) > 0:
 
 full_soil_df = st.session_state["bc_layers_df"].copy().reset_index(drop=True)
 layers_df = slice_layers_to_pile_length(full_soil_df, H_wall)
-
 if "bc_field_df" not in st.session_state:
         st.session_state["bc_field_df"] = pd.DataFrame.from_records(
             ((0.0, 0.0), (2000.0, 1.5), (4000.0, 3.8), (6000.0, 7.5), (8000.0, 14.5)),
