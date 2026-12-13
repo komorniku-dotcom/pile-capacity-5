@@ -602,27 +602,27 @@ if len(edited_df) > 0:
 full_soil_df = st.session_state["bc_layers_df"].copy().reset_index(drop=True)
 layers_df = slice_layers_to_pile_length(full_soil_df, H_wall)
 
-if "bc_field_df" not in st.session_state:
+_field_df" not in st.session_state:
     st.session_state["bc_field_df"] = pd.DataFrame.from_records(
         ((0.0, 0.0), (2000.0, 1.5), (4000.0, 3.8), (6000.0, 7.5), (8000.0, 14.5)),
         columns=("Measured Head Load P0 (kN)", "Measured Head Settlement w0 (mm)"),
     )
-if "bc_sg_force_df" not in st.session_state:
+_sg_force_df" not in st.session_state:
     st.session_state["bc_sg_force_df"] = pd.DataFrame.from_records(
         ((3.0, 4800.0), (7.0, 3200.0), (11.0, 1650.0), (15.0, 520.0)),
         columns=("Sensor Depth z (m)", "Measured Axial Force P(z) (kN)"),
     )
-if "bc_sg_strain_df" not in st.session_state:
+_sg_strain_df" not in st.session_state:
     st.session_state["bc_sg_strain_df"] = pd.DataFrame.from_records(
         ((3.0, 80.0), (7.0, 53.0), (11.0, 27.5), (15.0, 8.7)),
         columns=("Sensor Depth z (m)", "Measured Micro-Strain ε(z) (με)"),
     )
-if "bc_tt_rel_df" not in st.session_state:
+_tt_rel_df" not in st.session_state:
     st.session_state["bc_tt_rel_df"] = pd.DataFrame.from_records(
         ((4.0, 0.42), (9.0, 0.85), (15.0, 1.25)),
         columns=("Tell-Tale Anchor Depth z (m)", "Relative Shortening Δw = w0 - w(z) (mm)"),
     )
-if "bc_tt_abs_df" not in st.session_state:
+_tt_abs_df" not in st.session_state:
     st.session_state["bc_tt_abs_df"] = pd.DataFrame.from_records(
         ((4.0, 3.38), (9.0, 2.95), (15.0, 2.55)),
         columns=("Tell-Tale Anchor Depth z (m)", "Absolute Settlement w(z) (mm)"),
@@ -844,7 +844,7 @@ else:
                 "H_test": H_test_ba,
             }
 
-    if "bc_ba_result" in st.session_state:
+    _ba_result" in st.session_state:
         ba_res = st.session_state["bc_ba_result"]
         st.success(
             f"Back-Analysis Complete (Test Barrette {ba_res['B_test']}m×{ba_res['Lw_test']}m, H={ba_res['H_test']}m): "
@@ -1240,7 +1240,7 @@ if len(layers_df) > 0:
                 (
                     "Back-Analysis Site Calibration",
                     f"λ_σ = {st.session_state['bc_ba_result']['lam_s']:.3f}, λ_base = {st.session_state['bc_ba_result']['lam_b']:.3f} (RMSE={st.session_state['bc_ba_result']['rmse']:.2f} mm)"
-                    if "bc_ba_result" in st.session_state
+                    _ba_result" in st.session_state
                     else "Not Applied (Initial Lab/Pressuremeter Data)",
                 ),
             )
@@ -1307,3 +1307,40 @@ if len(layers_df) > 0:
                     z_t_vals = tt_xl["Depth z (m)"].values
                     raw_t_vals = tt_xl["Measured Disp (mm)"].values
                     w_abs_vals = np.maximum(w0_tot_eval - raw_t_vals, 0.0) if tt_ref_mode == "Relative to Pile Head: Δw = w0 - w(z) [mm]" else raw_t_vals
+                                        tt_xl["Measured Abs. w(z) (mm)"] = np.round(w_abs_vals, 2)
+                    tt_xl["Model Abs. w(z) (mm)"] = np.round(np.interp(z_t_vals, depths, w_total_node * 1000.0), 2)
+                    tt_xl["Diff (Meas - Model) (mm)"] = np.round(tt_xl["Measured Abs. w(z) (mm)"] - tt_xl["Model Abs. w(z) (mm)"], 2)
+                    tt_xl.to_excel(writer, sheet_name="Depth Instrumentation", startrow=next_r, index=False)
+
+            if "bc_sim_10_df" in st.session_state:
+                st.session_state["bc_sim_10_df"].to_excel(writer, sheet_name="10-Step Simulation", startrow=2, index=False)
+                ws_sim = writer.sheets["10-Step Simulation"]
+                ws_sim.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+                ws_sim.write(1, 0, "10-Increment Simulated Load Test Results", title_fmt)
+                ws_sim.set_column("A:I", 20)
+
+            ws_charts = workbook.add_worksheet("Engineering Charts")
+            ws_charts.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+            ws_charts.write(1, 0, "Barrette Analysis Graphical Output", title_fmt)
+            chart_list = [(fig_soil, "A4", 0.62), (fig_ls, "J4", 0.62), (fig_comb, "A30", 0.62)]
+            if fig_10_for_excel is not None:
+                chart_list.append((fig_10_for_excel, "A56", 0.62))
+            if fig_10w_for_excel is not None:
+                chart_list.append((fig_10w_for_excel, "A82", 0.62))
+            if fig_10s_for_excel is not None:
+                chart_list.append((fig_10s_for_excel, "J82", 0.62))
+
+            for idx_c, (fig_obj, cell_pos, scale_val) in enumerate(chart_list):
+                img_buf = io.BytesIO()
+                fig_obj.savefig(img_buf, format="png", dpi=140, bbox_inches="tight")
+                img_buf.seek(0)
+                ws_charts.insert_image(cell_pos, f"chart_{idx_c}.png", {"image_data": img_buf, "x_scale": scale_val, "y_scale": scale_val})
+
+        st.download_button(
+            label="Download Full Excel Report with Charts (.xlsx)",
+            data=excel_buffer.getvalue(),
+            file_name=f"Barrette_Compression_B{B_w}_Lw{L_w}_H{H_wall:.1f}m.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+
+
