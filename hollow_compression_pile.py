@@ -1135,7 +1135,8 @@ if len(layers_df) > 0:
     fig_10w_for_excel = None
     fig_10s_for_excel = None
 
-    if run_10_steps_btn or "sim_h10_df" in st.session_state:
+       if run_10_steps_btn:
+        A_wall_sim = A_wall
         step_loads = np.linspace(0.0, sim_max_load, 11)
         sim_records = []
         step_profiles = []
@@ -1146,7 +1147,7 @@ if len(layers_df) > 0:
                 failed_step = False
             else:
                 low_wb, high_wb = 0.0, 0.08
-                for _ in range(55):
+                for _ in range(35):
                     mid_wb = 0.5 * (low_wb + high_wb)
                     res_tmp = run_hollow_compression_from_base(layers_df, E, D_out, t_wall, end_mode, H_plug, q_ult, k_base, mid_wb)
                     if float(res_tmp[4].item(0)) < p_req:
@@ -1178,36 +1179,35 @@ if len(layers_df) > 0:
                     "P0": p_act,
                     "depths": d_s,
                     "w_mm": wt_s * 1000.0,
-                    "sigma_wall_kPa": Pn_s / A_wall,
+                    "sigma_wall_kPa": Pn_s / A_wall_sim,
                     "P_kN": Pn_s,
                 })
 
         st.session_state["sim_h10_df"] = pd.DataFrame(sim_records)
         st.session_state["sim_h10_profiles"] = step_profiles
 
+    if "sim_h10_df" in st.session_state:
         sim_h10_df = st.session_state["sim_h10_df"]
+        step_profiles = st.session_state.get("sim_h10_profiles", [])
         st.dataframe(sim_h10_df, use_container_width=True, hide_index=True)
 
-        fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.2))
-        env_pts = sorted(
-            [(p, w) for p, w in zip(P0_list, w0_tot_list) if p > 0 and w > 0],
-            key=lambda x: x[1],
-        )
+        valid_sim_df = sim_h10_df[sim_h10_df["Status / Plug"] != "Failure!"]
+        fig_10, ax_10 = plt.subplots(figsize=(8.2, 4.4))
+        env_pts = sorted([(p, w) for p, w in zip(P0_list, w0_tot_list) if p > 0 and 0 < w <= 55.0], key=lambda x: x[1])
         clean_env_p, clean_env_w = [0.0], [0.0]
         for p_v, w_v in env_pts:
             if w_v > clean_env_w[-1] + 0.05:
                 clean_env_p.append(p_v)
                 clean_env_w.append(w_v)
         ax_10.plot(clean_env_p, clean_env_w, color="#7f8c8d", linestyle="--", linewidth=1.8, label="Theoretical Model Envelope (Continuous)")
-
         ax_10.plot(
-            sim_h10_df["Achieved Load P0 (kN)"],
-            sim_h10_df["Head Settlement w0 (mm)"],
+            valid_sim_df["Achieved Load P0 (kN)"],
+            valid_sim_df["Head Settlement w0 (mm)"],
             "s-",
             color="#d35400",
             linewidth=2.5,
-            markersize=8,
-            label="10-Step Simulated Test",
+            markersize=7,
+            label="10-Step Simulated Test (Pre-Failure)",
         )
         if len(clean_field) > 0:
             ax_10.plot(
@@ -1216,24 +1216,24 @@ if len(layers_df) > 0:
                 "o-",
                 color="#8e44ad",
                 linewidth=2.2,
-                markersize=7,
+                markersize=6,
                 label="Field Load Test (Measured)",
             )
-        max_y_10 = max(float(sim_h10_df["Head Settlement w0 (mm)"].max()) * 1.15, 60.0)
-        ax_10.set_ylim(max_y_10, 0)
-
+        max_w_valid = float(valid_sim_df["Head Settlement w0 (mm)"].max()) if len(valid_sim_df) > 0 else 25.0
+        max_w_field = float(clean_field["Measured Head Settlement w0 (mm)"].max()) if len(clean_field) > 0 else 0.0
+        max_y_10 = max(max_w_valid * 1.25, max_w_field * 1.15, 25.0)
         ax_10.set_ylim(max_y_10, 0)
         max_x_field = float(clean_field["Measured Head Load P0 (kN)"].max()) if len(clean_field) > 0 else 0.0
         ax_10.set_xlim(0, max(float(sim_h10_df["Achieved Load P0 (kN)"].max()) * 1.15, max_x_field * 1.1, 200.0))
-
-        ax_10.set_xlabel("Pile Head Load P0 (kN)", fontsize=11, fontweight="bold", fontname="Times New Roman")
-        ax_10.set_ylabel("Pile Head Settlement w0 (mm)", fontsize=11, fontweight="bold", fontname="Times New Roman")
-        ax_10.set_title("10-Step Simulated Hollow Pile Load Test vs. Field Data", fontsize=12.5, fontweight="bold", fontname="Times New Roman")
+        ax_10.set_xlabel("Pile Head Load P0 (kN)", fontsize=10.5, fontweight="bold", fontname="Times New Roman")
+        ax_10.set_ylabel("Pile Head Settlement w0 (mm)", fontsize=10.5, fontweight="bold", fontname="Times New Roman")
+        ax_10.set_title("10-Step Simulated Hollow Pile Load Test vs. Field Data", fontsize=11.5, fontweight="bold", fontname="Times New Roman")
         ax_10.grid(True, linestyle="--", alpha=0.5)
-        ax_10.legend(fontsize=9.5, loc="lower left", frameon=True)
+        ax_10.legend(fontsize=8.5, loc="lower left", frameon=True)
         plt.tight_layout()
-        st.pyplot(fig_10)
+        st.pyplot(fig_10, use_container_width=False)
         fig_10_for_excel = fig_10
+
 
         if len(step_profiles) > 0:
             st.markdown("#### Depth Profiles Across Pre-Failure Load Steps (Including Pile Toe)")
