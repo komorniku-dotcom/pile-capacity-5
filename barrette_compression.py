@@ -1240,7 +1240,7 @@ if len(layers_df) > 0:
                 (
                     "Back-Analysis Site Calibration",
                     f"λ_σ = {st.session_state['bc_ba_result']['lam_s']:.3f}, λ_base = {st.session_state['bc_ba_result']['lam_b']:.3f} (RMSE={st.session_state['bc_ba_result']['rmse']:.2f} mm)"
-                    _ba_result" in st.session_state
+                    if "bc_ba_result" in st.session_state
                     else "Not Applied (Initial Lab/Pressuremeter Data)",
                 ),
             )
