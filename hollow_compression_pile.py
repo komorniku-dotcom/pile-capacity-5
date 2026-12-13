@@ -1135,7 +1135,7 @@ if len(layers_df) > 0:
     fig_10w_for_excel = None
     fig_10s_for_excel = None
 
-       if run_10_steps_btn:
+      if run_10_steps_btn:
         A_wall_sim = A_wall
         step_loads = np.linspace(0.0, sim_max_load, 11)
         sim_records = []
