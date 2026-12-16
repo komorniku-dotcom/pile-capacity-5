@@ -169,20 +169,45 @@ import pandas as pd
 import streamlit as st
 
 
-def render_shared_soil_toolbar(local_df_key: str, mat_name: str, is_swelling_model: bool = False):
+def render_shared_soil_toolbar(
+    local_df_key: str,
+    mat_name: str,
+    is_swelling_model: bool = False,
+    project_prefix: str = "sc",
+):
+    import base64
+    import json
+    import streamlit.components.v1 as components
+
     if "master_soil_df" not in st.session_state:
         st.session_state["master_soil_df"] = st.session_state[local_df_key].copy()
 
     st.markdown(
         """
         <div style="font-family:'Times New Roman', serif; font-size:14.5px; color:#1f497d; font-weight:bold; margin-bottom:6px;">
-            Shared Site Soil Profile &amp; Excel Manager (Cross-Model Sync)
+            Shared Site Soil Profile &amp; Full Project Save/Load Manager
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    tb_c1, tb_c2, tb_c3, tb_c4 = st.columns([1.0, 1.0, 1.0, 1.0])
+    p_c1, p_c2 = st.columns([1.4, 2.6])
+    with p_c1:
+        proj_name = st.text_input(
+            "Project File Name:",
+            value=st.session_state.get("active_project_name", "Geotech_Pile_Project"),
+            key=f"{local_df_key}_proj_name_in",
+        ).strip()
+        if not proj_name:
+            proj_name = "Geotech_Pile_Project"
+        st.session_state["active_project_name"] = proj_name
+    with p_c2:
+        st.caption(
+            "Tip: To always choose your exact folder on your computer when saving, enable "
+            "'Ask where to save each file before downloading' in Chrome/Edge Downloads settings."
+        )
+
+    tb_c1, tb_c2, tb_c3, tb_c4 = st.columns([1.0, 1.0, 1.15, 1.05])
 
     with tb_c1:
         if st.button("Save Shared Profile", key=f"{local_df_key}_save_master", use_container_width=True):
@@ -216,25 +241,93 @@ def render_shared_soil_toolbar(local_df_key: str, mat_name: str, is_swelling_mod
             st.session_state[local_df_key] = master_copy.reset_index(drop=True)
             st.rerun()
 
+    xl_out = io.BytesIO()
+    with pd.ExcelWriter(xl_out, engine="xlsxwriter") as writer:
+        st.session_state[local_df_key].to_excel(writer, sheet_name="Soil_Profile", index=False)
+        for cand_key in ("field_test_df", f"{project_prefix}_field_test_df", f"{project_prefix}_field_df"):
+            if cand_key in st.session_state and isinstance(st.session_state[cand_key], pd.DataFrame):
+                st.session_state[cand_key].to_excel(writer, sheet_name="Head_Load_Test", index=False)
+                break
+        multi_key = f"{project_prefix}_multi_stage_sensors_df"
+        if multi_key in st.session_state and isinstance(st.session_state[multi_key], pd.DataFrame):
+            st.session_state[multi_key].to_excel(writer, sheet_name="Depth_Sensors_By_Load", index=False)
+        meta_df = pd.DataFrame([{"Project_Name": proj_name, "Material": mat_name, "Prefix": project_prefix}])
+        meta_df.to_excel(writer, sheet_name="Project_Meta", index=False)
+
+    xl_bytes = xl_out.getvalue()
+    safe_fname = "".join(c if c.isalnum() or c in ("_", "-") else "_" for c in proj_name) + ".xlsx"
+
     with tb_c3:
-        xl_out = io.BytesIO()
-        with pd.ExcelWriter(xl_out, engine="xlsxwriter") as writer:
-            st.session_state[local_df_key].to_excel(writer, sheet_name="Soil_Profile", index=False)
         st.download_button(
-            label="Export Soil Excel",
-            data=xl_out.getvalue(),
-            file_name="Site_Soil_Profile.xlsx",
+            label="Save Full Project (.xlsx)",
+            data=xl_bytes,
+            file_name=safe_fname,
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key=f"{local_df_key}_dl_xl",
             use_container_width=True,
         )
 
     with tb_c4:
-        show_imp = st.toggle("Import Soil Excel", value=False, key=f"{local_df_key}_imp_toggle")
+        show_imp = st.toggle("Load Project (.xlsx)", value=False, key=f"{local_df_key}_imp_toggle")
+
+    b64_xl = base64.b64encode(xl_bytes).decode("ascii")
+    components.html(
+        f"""
+        <div style="margin-top:-6px; margin-bottom:4px;">
+            <button id="saveAsBtn_{local_df_key}" style="
+                font-family: 'Times New Roman', serif;
+                font-size: 13.5px;
+                background-color: #ebf5fb;
+                color: #1f497d;
+                border: 1px solid #2e86c1;
+                border-radius: 5px;
+                padding: 4px 12px;
+                cursor: pointer;
+                font-weight: bold;
+            ">Choose Folder on PC &amp; Save Project As... ({safe_fname})</button>
+            <span id="saveStatus_{local_df_key}" style="font-family:'Times New Roman', serif; font-size:12.5px; color:#117864; margin-left:8px;"></span>
+        </div>
+        <script>
+        document.getElementById("saveAsBtn_{local_df_key}").onclick = async function() {{
+            const b64 = "{b64_xl}";
+            const binStr = atob(b64);
+            const bytes = new Uint8Array(binStr.length);
+            for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+            const blob = new Blob([bytes], {{type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}});
+            if (window.showSaveFilePicker) {{
+                try {{
+                    const handle = await window.showSaveFilePicker({{
+                        suggestedName: {json.dumps(safe_fname)},
+                        types: [{{
+                            description: "Excel Project File",
+                            accept: {{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"]}}
+                        }}]
+                    }});
+                    const writable = await handle.createWritable();
+                    await writable.write(blob);
+                    await writable.close();
+                    document.getElementById("saveStatus_{local_df_key}").innerText = "Saved to selected folder!";
+                }} catch (err) {{
+                    if (err.name !== "AbortError") {{
+                        document.getElementById("saveStatus_{local_df_key}").innerText = "Use 'Save Full Project (.xlsx)' button above.";
+                    }}
+                }}
+            }} else {{
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = {json.dumps(safe_fname)};
+                a.click();
+                document.getElementById("saveStatus_{local_df_key}").innerText = "Downloaded to default browser folder.";
+            }}
+        }};
+        </script>
+        """,
+        height=38,
+    )
 
     if show_imp:
         up_file = st.file_uploader(
-            "Select Soil Profile Excel File (.xlsx):",
+            "Select Saved Project or Soil Profile Excel File (.xlsx):",
             type=["xlsx", "xls"],
             key=f"{local_df_key}_up_xl",
         )
@@ -242,7 +335,10 @@ def render_shared_soil_toolbar(local_df_key: str, mat_name: str, is_swelling_mod
             file_sig = f"{up_file.name}_{up_file.size}"
             if st.session_state.get(f"{local_df_key}_last_up") != file_sig:
                 try:
-                    imp_df = pd.read_excel(up_file)
+                    xl_file = pd.ExcelFile(up_file)
+                    sheet_names = xl_file.sheet_names
+                    soil_sheet = "Soil_Profile" if "Soil_Profile" in sheet_names else sheet_names[0]
+                    imp_df = pd.read_excel(xl_file, sheet_name=soil_sheet)
                     if "Layer Thickness (m)" in imp_df.columns and "Soil Type" in imp_df.columns:
                         th_col = pd.to_numeric(imp_df["Layer Thickness (m)"], errors="coerce").fillna(1.0).clip(lower=0.05)
                         imp_df["Layer Thickness (m)"] = th_col.round(3)
@@ -261,12 +357,27 @@ def render_shared_soil_toolbar(local_df_key: str, mat_name: str, is_swelling_mod
 
                         st.session_state[local_df_key] = imp_df.reset_index(drop=True)
                         st.session_state["master_soil_df"] = imp_df.reset_index(drop=True)
+
+                        if "Head_Load_Test" in sheet_names:
+                            head_df = pd.read_excel(xl_file, sheet_name="Head_Load_Test")
+                            for cand_key in ("field_test_df", f"{project_prefix}_field_test_df", f"{project_prefix}_field_df"):
+                                st.session_state[cand_key] = head_df.copy()
+                        if "Depth_Sensors_By_Load" in sheet_names:
+                            sens_df = pd.read_excel(xl_file, sheet_name="Depth_Sensors_By_Load")
+                            st.session_state[f"{project_prefix}_multi_stage_sensors_df"] = sens_df.copy()
+
+                        if "Project_Meta" in sheet_names:
+                            meta_in = pd.read_excel(xl_file, sheet_name="Project_Meta")
+                            if len(meta_in) > 0 and "Project_Name" in meta_in.columns:
+                                st.session_state["active_project_name"] = str(meta_in.at[0, "Project_Name"])
+
                         st.session_state[f"{local_df_key}_last_up"] = file_sig
                         st.rerun()
                     else:
                         st.error("Excel must contain 'Layer Thickness (m)' and 'Soil Type' columns.")
                 except Exception as exc:
-                    st.error(f"Failed to read Excel: {exc}")
+                    st.error(f"Failed to read Project Excel: {exc}")
+
 
 def render_comparison_report_builder(
     soil_df: pd.DataFrame = None,
