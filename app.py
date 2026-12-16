@@ -656,103 +656,107 @@ elif work_mode == "Mode 2: Field Load Test Comparison & Verification":
     )
     field_test_df = st.session_state["field_test_df"].copy()
 
-    st.markdown("#### B. Depth Instrumentation Measurements (At Selected Evaluation Load P0)")
-    inst_c1, inst_c2 = st.columns(2)
-    A_pile_inst = np.pi * (D ** 2) / 4.0
+    st.markdown("#### B. Multi-Stage Depth Instrumentation (By Exact Field Test Load P0)")
+    st.caption(
+        "Add or remove rows freely for any number of sensors at any test load stage (e.g., 500 kN, 1000 kN). "
+        "Leave Displacement empty if a depth only has a Strain Gauge, or vice versa."
+    )
 
-    with inst_c1:
-        st.markdown("**1. Strain Gauges — Axial Force P(z) or Micro-Strain ε(z)**")
+    if "sc_multi_stage_sensors_df" not in st.session_state:
+        st.session_state["sc_multi_stage_sensors_df"] = pd.DataFrame.from_records(
+            (
+                (500.0, 2.0, 410.0, 0.18),
+                (500.0, 5.0, 260.0, 0.32),
+                (500.0, 8.0, 110.0, 0.44),
+                (1000.0, 2.0, 860.0, 0.42),
+                (1000.0, 5.0, 580.0, 0.78),
+                (1000.0, 8.0, 290.0, 1.05),
+                (1000.0, 10.0, 120.0, 1.22),
+            ),
+            columns=(
+                "Test Load P0 (kN)",
+                "Sensor Depth z (m)",
+                "Axial Measurement P(z) / σ(z) / ε(z)",
+                "Measured Disp (mm)",
+            ),
+        )
+
+    A_pile_inst = np.pi * (D ** 2) / 4.0
+    m_c1, m_c2 = st.columns(2)
+    with m_c1:
         sg_input_mode = st.radio(
-            "Strain Gauge Input Unit:",
-            ("Measured Axial Force P(z) [kN]", "Measured Micro-Strain ε(z) [με]"),
+            "Axial Sensor Input Unit:",
+            (
+                "Measured Axial Force P(z) [kN]",
+                "Measured Axial Stress σ(z) [kPa]",
+                "Measured Micro-Strain ε(z) [με]",
+            ),
             horizontal=True,
             key="sc_sg_unit_radio",
         )
-        if sg_input_mode == "Measured Axial Force P(z) [kN]":
-            st.session_state["sc_sg_force_df"] = st.data_editor(
-                st.session_state["sc_sg_force_df"],
-                num_rows="dynamic",
-                use_container_width=True,
-                hide_index=True,
-                key="sc_sg_force_editor",
-                column_config={
-                    "Sensor Depth z (m)": st.column_config.NumberColumn("Sensor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
-                    "Measured Axial Force P(z) (kN)": st.column_config.NumberColumn("Measured Axial Force P(z) (kN)", min_value=0.0, step=10.0, format="%.1f"),
-                },
-            )
-            raw_sg = st.session_state["sc_sg_force_df"].dropna().copy()
-            if len(raw_sg) > 0:
-                active_sg_df = pd.DataFrame({
-                    "Depth z (m)": pd.to_numeric(raw_sg["Sensor Depth z (m)"], errors="coerce"),
-                    "Force P(z) (kN)": pd.to_numeric(raw_sg["Measured Axial Force P(z) (kN)"], errors="coerce"),
-                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
-        else:
-            st.session_state["sc_sg_strain_df"] = st.data_editor(
-                st.session_state["sc_sg_strain_df"],
-                num_rows="dynamic",
-                use_container_width=True,
-                hide_index=True,
-                key="sc_sg_strain_editor",
-                column_config={
-                    "Sensor Depth z (m)": st.column_config.NumberColumn("Sensor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
-                    "Measured Micro-Strain ε(z) (με)": st.column_config.NumberColumn("Measured Micro-Strain ε(z) (με)", min_value=0.0, step=5.0, format="%.1f"),
-                },
-            )
-            raw_sg = st.session_state["sc_sg_strain_df"].dropna().copy()
-            if len(raw_sg) > 0:
-                eps_vals = pd.to_numeric(raw_sg["Measured Micro-Strain ε(z) (με)"], errors="coerce")
-                p_conv = eps_vals * 1e-6 * E * A_pile_inst
-                active_sg_df = pd.DataFrame({
-                    "Depth z (m)": pd.to_numeric(raw_sg["Sensor Depth z (m)"], errors="coerce"),
-                    "Force P(z) (kN)": p_conv,
-                    "Micro-Strain (με)": eps_vals,
-                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
-            st.caption(f"Auto-converted to Force via P = ε · 10⁻⁶ · E · A (E·A = {E * A_pile_inst:,.0f} kN).")
-
-    with inst_c2:
-        st.markdown("**2. Tell-Tales — Depth Displacement Measurements**")
+    with m_c2:
         tt_ref_mode = st.radio(
-            "Tell-Tale Reference Datum:",
-            ("Relative to Pile Head: Δw = w0 - w(z) [mm]", "Absolute Settlement: w(z) [mm]"),
+            "Tell-Tale Displacement Datum:",
+            (
+                "Relative to Pile Head: Δw = w0 - w(z) [mm]",
+                "Absolute Settlement: w(z) [mm]",
+            ),
             horizontal=True,
             key="sc_tt_ref_radio",
         )
-        if tt_ref_mode == "Relative to Pile Head: Δw = w0 - w(z) [mm]":
-            st.session_state["sc_tt_rel_df"] = st.data_editor(
-                st.session_state["sc_tt_rel_df"],
-                num_rows="dynamic",
-                use_container_width=True,
-                hide_index=True,
-                key="sc_tt_rel_editor",
-                column_config={
-                    "Tell-Tale Anchor Depth z (m)": st.column_config.NumberColumn("Tell-Tale Anchor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
-                    "Relative Shortening Δw = w0 - w(z) (mm)": st.column_config.NumberColumn("Relative Shortening Δw = w0 - w(z) (mm)", min_value=0.0, step=0.05, format="%.2f"),
-                },
-            )
-            raw_tt = st.session_state["sc_tt_rel_df"].dropna().copy()
-            if len(raw_tt) > 0:
-                active_tt_df = pd.DataFrame({
-                    "Depth z (m)": pd.to_numeric(raw_tt["Tell-Tale Anchor Depth z (m)"], errors="coerce"),
-                    "Measured Disp (mm)": pd.to_numeric(raw_tt["Relative Shortening Δw = w0 - w(z) (mm)"], errors="coerce"),
-                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
+
+    st.session_state["sc_multi_stage_sensors_df"] = st.data_editor(
+        st.session_state["sc_multi_stage_sensors_df"],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="sc_multi_stage_editor",
+        column_config={
+            "Test Load P0 (kN)": st.column_config.NumberColumn("Test Load P0 (kN)", min_value=0.0, step=50.0, format="%.1f"),
+            "Sensor Depth z (m)": st.column_config.NumberColumn("Sensor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
+            "Axial Measurement P(z) / σ(z) / ε(z)": st.column_config.NumberColumn("Axial Measurement", min_value=0.0, step=10.0, format="%.2f"),
+            "Measured Disp (mm)": st.column_config.NumberColumn("Measured Disp (mm)", min_value=0.0, step=0.05, format="%.2f"),
+        },
+    )
+
+    raw_ms = st.session_state["sc_multi_stage_sensors_df"].copy()
+    raw_ms["P0_num"] = pd.to_numeric(raw_ms["Test Load P0 (kN)"], errors="coerce")
+    raw_ms["z_num"] = pd.to_numeric(raw_ms["Sensor Depth z (m)"], errors="coerce")
+    raw_ms["ax_num"] = pd.to_numeric(raw_ms["Axial Measurement P(z) / σ(z) / ε(z)"], errors="coerce")
+    raw_ms["disp_num"] = pd.to_numeric(raw_ms["Measured Disp (mm)"], errors="coerce")
+    raw_ms = raw_ms.dropna(subset=["P0_num", "z_num"]).copy()
+
+    if len(raw_ms) > 0:
+        if sg_input_mode == "Measured Axial Force P(z) [kN]":
+            raw_ms["Force_kN"] = raw_ms["ax_num"]
+            raw_ms["Stress_kPa"] = raw_ms["ax_num"] / A_pile_inst
+        elif sg_input_mode == "Measured Axial Stress σ(z) [kPa]":
+            raw_ms["Stress_kPa"] = raw_ms["ax_num"]
+            raw_ms["Force_kN"] = raw_ms["ax_num"] * A_pile_inst
         else:
-            st.session_state["sc_tt_abs_df"] = st.data_editor(
-                st.session_state["sc_tt_abs_df"],
-                num_rows="dynamic",
-                use_container_width=True,
-                hide_index=True,
-                key="sc_tt_abs_editor",
-                column_config={
-                    "Tell-Tale Anchor Depth z (m)": st.column_config.NumberColumn("Tell-Tale Anchor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
-                    "Absolute Settlement w(z) (mm)": st.column_config.NumberColumn("Absolute Settlement w(z) (mm)", min_value=0.0, step=0.1, format="%.2f"),
-                },
-            )
-            raw_tt = st.session_state["sc_tt_abs_df"].dropna().copy()
-            if len(raw_tt) > 0:
-                active_tt_df = pd.DataFrame({
-                    "Depth z (m)": pd.to_numeric(raw_tt["Tell-Tale Anchor Depth z (m)"], errors="coerce"),
-                    "Measured Disp (mm)": pd.to_numeric(raw_tt["Absolute Settlement w(z) (mm)"], errors="coerce"),
-                }).dropna().sort_values("Depth z (m)").reset_index(drop=True)
+            raw_ms["Force_kN"] = raw_ms["ax_num"] * 1e-6 * E * A_pile_inst
+            raw_ms["Stress_kPa"] = raw_ms["ax_num"] * 1e-6 * E
+
+        st.session_state["sc_clean_multi_sensors"] = raw_ms.sort_values(["P0_num", "z_num"]).reset_index(drop=True)
+        avail_test_loads = sorted(st.session_state["sc_clean_multi_sensors"]["P0_num"].unique().tolist())
+        sel_stage_p0 = st.selectbox(
+            "Select Field Test Load Stage for Section 3 Single-Stage Verification:",
+            options=avail_test_loads,
+            index=len(avail_test_loads) - 1,
+            format_func=lambda x: f"P0 = {x:,.1f} kN ({x/10.0:,.1f} ton)",
+            key="sc_sel_stage_p0_box",
+        )
+        stage_sub = st.session_state["sc_clean_multi_sensors"][
+            np.isclose(st.session_state["sc_clean_multi_sensors"]["P0_num"], sel_stage_p0)
+        ]
+        sg_sub = stage_sub.dropna(subset=["Force_kN"])
+        if len(sg_sub) > 0:
+            active_sg_df = pd.DataFrame({"Depth z (m)": sg_sub["z_num"], "Force P(z) (kN)": sg_sub["Force_kN"]}).reset_index(drop=True)
+        tt_sub = stage_sub.dropna(subset=["disp_num"])
+        if len(tt_sub) > 0:
+            active_tt_df = pd.DataFrame({"Depth z (m)": tt_sub["z_num"], "Measured Disp (mm)": tt_sub["disp_num"]}).reset_index(drop=True)
+    else:
+        st.session_state["sc_clean_multi_sensors"] = pd.DataFrame()
 
 else:
     st.markdown("### Mode 3: Back-Analysis & Site Calibration (Known Stratigraphy & Pile Properties)")
@@ -1032,26 +1036,49 @@ if len(layers_df) > 0:
     c_curve.pyplot(fig_ls)
 
     st.markdown("---")
-    st.subheader("2B. 10-Increment Simulated Load Test vs. Field Test (Instrumented Pile)")
+    st.subheader("2B. Multi-Stage Simulated Load Test & Depth Instrumentation Comparison")
 
-    col_sim1, _ = st.columns([1.2, 1.8])
+    clean_ms_df = st.session_state.get("sc_clean_multi_sensors", pd.DataFrame())
+    has_field_depth_stages = (
+        work_mode == "Mode 2: Field Load Test Comparison & Verification"
+        and isinstance(clean_ms_df, pd.DataFrame)
+        and len(clean_ms_df) > 0
+    )
+
+    col_sim1, col_sim2 = st.columns([1.2, 1.8])
     with col_sim1:
         sim_max_load = st.number_input(
-            "Enter Maximum Load for 10-Step Simulation (kN):",
+            "Maximum Load for Default 10-Step Simulation (kN):",
             min_value=50.0,
             max_value=50000.0,
             value=float(P_max_user),
             step=100.0,
             key="sim_max_load_input",
         )
-    run_10_steps_btn = st.button("Run 10-Step Load Test Simulation", type="primary")
+    with col_sim2:
+        if has_field_depth_stages:
+            use_exact_field_loads = st.checkbox(
+                "Use Exact Field Test Load Stages from Section B Table (Uncheck for 10 Equal Increments)",
+                value=True,
+                key="sc_use_exact_field_loads_cb",
+            )
+        else:
+            use_exact_field_loads = False
+            st.caption("No depth sensor stages entered in Mode 2 — simulation automatically divides P_max into 10 equal increments.")
+
+    run_10_steps_btn = st.button("Run Multi-Stage Load Test Simulation", type="primary")
     fig_10_for_excel = None
     fig_10w_for_excel = None
     fig_10s_for_excel = None
 
-    if run_10_steps_btn or "sim_10_df" in st.session_state:
+    if run_10_steps_btn:
         A_pile = np.pi * (D ** 2) / 4.0
-        step_loads = np.linspace(0.0, sim_max_load, 11)
+        if has_field_depth_stages and use_exact_field_loads:
+            field_p_list = sorted(clean_ms_df["P0_num"].unique().tolist())
+            step_loads = np.array([0.0] + [p for p in field_p_list if p > 0.0], dtype=float)
+        else:
+            step_loads = np.linspace(0.0, sim_max_load, 11)
+
         sim_records = []
         step_profiles = []
 
@@ -1060,12 +1087,12 @@ if len(layers_df) > 0:
                 res_s = run_pile_model_partial_load(layers_df, E, D, p_req)
             else:
                 low_wb, high_wb = 0.0, 0.5
-                for _ in range(55):
+                for _ in range(45):
                     mid_wb = 0.5 * (low_wb + high_wb)
                     res_tmp = run_pile_model_from_base(
                         layers_df, E, D, mid_wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
                     )
-                    if float(res_tmp[4][0]) < p_req:
+                    if float(res_tmp[4].item(0)) < p_req:
                         low_wb = mid_wb
                     else:
                         high_wb = mid_wb
@@ -1073,18 +1100,12 @@ if len(layers_df) > 0:
                     layers_df, E, D, 0.5 * (low_wb + high_wb), base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
                 )
 
-            d_s = res_s[0]
-            wt_s = res_s[1]
-            we_s = res_s[2]
-            wf_s = res_s[3]
-            Pn_s = res_s[4]
-            qb_s = res_s[11]
-
-            p_act = float(Pn_s[0])
-            wt_mm = float(wt_s[0] * 1000.0)
-            we_mm = float(we_s[0] * 1000.0)
-            wf_mm = float(wf_s[0] * 1000.0)
-            pb_kn = float(Pn_s[-1])
+            d_s, wt_s, we_s, wf_s, Pn_s, qb_s = res_s[0], res_s[1], res_s[2], res_s[3], res_s[4], res_s[11]
+            p_act = float(Pn_s.item(0))
+            wt_mm = float(wt_s.item(0) * 1000.0)
+            we_mm = float(we_s.item(0) * 1000.0)
+            wf_mm = float(wf_s.item(0) * 1000.0)
+            pb_kn = float(Pn_s.item(-1))
             st_msg = "OK (Friction)" if p_req <= F_fric_at_zero_base else ("Plunging Failure!" if p_req > p_act + 5.0 else "OK (Shaft + Base)")
 
             sim_records.append({
@@ -1102,6 +1123,7 @@ if len(layers_df) > 0:
             step_profiles.append({
                 "step": step_idx,
                 "P0": p_act,
+                "w0_mm": wt_mm,
                 "depths": d_s,
                 "w_mm": wt_s * 1000.0,
                 "sigma_kPa": Pn_s / A_pile,
@@ -1111,20 +1133,23 @@ if len(layers_df) > 0:
         st.session_state["sim_10_df"] = pd.DataFrame(sim_records)
         st.session_state["sim_10_profiles"] = step_profiles
 
+    if "sim_10_df" in st.session_state:
         sim_10_df = st.session_state["sim_10_df"]
+        step_profiles = st.session_state.get("sim_10_profiles", [])
         st.dataframe(sim_10_df, use_container_width=True, hide_index=True)
 
-        fig_10, ax_10 = plt.subplots(figsize=(10.5, 5.2))
+        valid_sim_df = sim_10_df[sim_10_df["Status"] != "Plunging Failure!"]
+        fig_10, ax_10 = plt.subplots(figsize=(8.6, 4.6))
         env_pts = [(p, w) for p, w in zip(P0_list, w0_tot_list) if not (p == 0 and w > 0) and not (w == 0 and p > 0)]
         ax_10.plot([x[0] for x in env_pts], [x[1] for x in env_pts], color="#7f8c8d", linestyle="--", linewidth=1.8, label="Theoretical Model Envelope (Continuous)")
         ax_10.plot(
-            sim_10_df["Achieved Load P0 (kN)"],
-            sim_10_df["Head Settlement w0 (mm)"],
+            valid_sim_df["Achieved Load P0 (kN)"],
+            valid_sim_df["Head Settlement w0 (mm)"],
             "s-",
             color="#d35400",
-            linewidth=2.5,
-            markersize=8,
-            label="10-Step Simulated Test",
+            linewidth=2.4,
+            markersize=7,
+            label="Simulated Load Stages (Model)",
         )
         if len(clean_field) > 0:
             ax_10.plot(
@@ -1133,69 +1158,128 @@ if len(layers_df) > 0:
                 "o-",
                 color="#8e44ad",
                 linewidth=2.2,
-                markersize=7,
+                markersize=6.5,
                 label="Field Load Test (Measured)",
             )
-        max_y_10 = max(float(sim_10_df["Head Settlement w0 (mm)"].max()) * 1.12, 60.0)
+        max_w_v = float(valid_sim_df["Head Settlement w0 (mm)"].max()) if len(valid_sim_df) > 0 else 20.0
+        max_w_f = float(clean_field["Measured Head Settlement w0 (mm)"].max()) if len(clean_field) > 0 else 0.0
+        max_y_10 = max(max_w_v * 1.25, max_w_f * 1.15, 25.0)
         ax_10.set_ylim(max_y_10, 0)
         ax_10.set_xlim(0, max(float(sim_10_df["Achieved Load P0 (kN)"].max()) * 1.15, 200.0))
-        ax_10.set_xlabel("Pile Head Load P0 (kN)", fontsize=11, fontweight="bold", fontname="Times New Roman")
-        ax_10.set_ylabel("Pile Head Settlement w0 (mm)", fontsize=11, fontweight="bold", fontname="Times New Roman")
-        ax_10.set_title("10-Step Simulated Load Test vs. Field Data", fontsize=12.5, fontweight="bold", fontname="Times New Roman")
+        ax_10.set_xlabel("Pile Head Load P0 (kN)", fontsize=10.5, fontweight="bold", fontname="Times New Roman")
+        ax_10.set_ylabel("Pile Head Settlement w0 (mm)", fontsize=10.5, fontweight="bold", fontname="Times New Roman")
+        ax_10.set_title("Multi-Stage Simulated Load Test vs. Field Data", fontsize=12, fontweight="bold", fontname="Times New Roman")
         ax_10.grid(True, linestyle="--", alpha=0.5)
-        ax_10.legend(fontsize=9.5, loc="lower left", frameon=True)
+        ax_10.legend(fontsize=8.5, loc="lower left", frameon=True)
         plt.tight_layout()
-        st.pyplot(fig_10)
+        st.pyplot(fig_10, use_container_width=False)
         fig_10_for_excel = fig_10
 
+        st.markdown("#### Depth Profiles Across Load Stages (Model Curves vs. Measured Field Points)")
+        stage_filter_opt = ["Show All Load Stages"] + [
+            f"Stage {p['step']}: P0 = {p['P0']:,.1f} kN ({p['P0']/10.0:,.1f} ton)"
+            for p in step_profiles if p["P0"] > 0
+        ]
+        selected_stage_view = st.selectbox(
+            "Filter Depth Profile Comparison by Load Stage (e.g., Inspect Single 100-ton Stage):",
+            options=stage_filter_opt,
+            index=0,
+            key="sc_stage_filter_view",
+        )
 
-        st.markdown("#### Depth Profiles Across All 10 Load Steps (Including Pile Toe / Base)")
         col_10w, col_10s = st.columns(2)
-        cmap_steps = plt.get_cmap("viridis", len(step_profiles))
+        cmap_steps = plt.get_cmap("tab10")
 
         with col_10w:
-            fig_10w, ax_10w = plt.subplots(figsize=(6.2, 5.2))
+            fig_10w, ax_10w = plt.subplots(figsize=(6.0, 5.0))
             for idx_p, prof in enumerate(step_profiles):
+                lbl_s = f"Stage {prof['step']}: P0 = {prof['P0']:,.1f} kN ({prof['P0']/10.0:,.1f} ton)"
+                if selected_stage_view != "Show All Load Stages" and lbl_s != selected_stage_view:
+                    continue
+                col_c = cmap_steps(idx_p % 10)
                 ax_10w.plot(
                     prof["w_mm"],
                     prof["depths"],
                     marker="o",
                     markersize=4.5,
                     linewidth=1.8,
-                    color=cmap_steps(idx_p),
-                    label=f"Step {prof['step']}: P0={prof['P0']:.0f} kN",
+                    color=col_c,
+                    label=f"Model: P0={prof['P0']:.0f} kN",
                 )
+                if has_field_depth_stages:
+                    sub_f = clean_ms_df[np.isclose(clean_ms_df["P0_num"], prof["P0"], atol=1.0)].dropna(subset=["disp_num"])
+                    if len(sub_f) > 0:
+                        raw_d_vals = sub_f["disp_num"].values.astype(float)
+                        if tt_ref_mode == "Relative to Pile Head: Δw = w0 - w(z) [mm]":
+                            w_head_ref = prof["w0_mm"]
+                            if len(clean_field) > 0:
+                                match_h = clean_field[np.isclose(clean_field["Measured Head Load P0 (kN)"], prof["P0"], atol=1.0)]
+                                if len(match_h) > 0:
+                                    w_head_ref = float(match_h["Measured Head Settlement w0 (mm)"].iloc[0])
+                            w_plot_meas = np.maximum(w_head_ref - raw_d_vals, 0.0)
+                        else:
+                            w_plot_meas = raw_d_vals
+                        ax_10w.scatter(
+                            w_plot_meas,
+                            sub_f["z_num"].values,
+                            marker="D",
+                            s=55,
+                            color=col_c,
+                            edgecolor="black",
+                            zorder=8,
+                            label=f"Measured: P0={prof['P0']:.0f} kN",
+                        )
+
             ax_10w.invert_yaxis()
             ax_10w.set_xlabel("Axial Displacement w(z) [mm]", fontweight="bold", fontname="Times New Roman")
             ax_10w.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
-            ax_10w.set_title("Displacement Along Pile & Toe (All Load Steps)", fontweight="bold", fontname="Times New Roman")
+            ax_10w.set_title("Displacement Along Pile (Model vs. Field)", fontweight="bold", fontname="Times New Roman")
             ax_10w.grid(True, linestyle="--", alpha=0.5)
             ax_10w.legend(fontsize=7.5, loc="lower right")
             plt.tight_layout()
-            st.pyplot(fig_10w)
+            st.pyplot(fig_10w, use_container_width=False)
             fig_10w_for_excel = fig_10w
 
         with col_10s:
-            fig_10s, ax_10s = plt.subplots(figsize=(6.2, 5.2))
+            fig_10s, ax_10s = plt.subplots(figsize=(6.0, 5.0))
             for idx_p, prof in enumerate(step_profiles):
+                lbl_s = f"Stage {prof['step']}: P0 = {prof['P0']:,.1f} kN ({prof['P0']/10.0:,.1f} ton)"
+                if selected_stage_view != "Show All Load Stages" and lbl_s != selected_stage_view:
+                    continue
+                col_c = cmap_steps(idx_p % 10)
                 ax_10s.plot(
                     prof["sigma_kPa"],
                     prof["depths"],
                     marker="^",
                     markersize=4.5,
                     linewidth=1.8,
-                    color=cmap_steps(idx_p),
-                    label=f"Step {prof['step']}: P0={prof['P0']:.0f} kN",
+                    color=col_c,
+                    label=f"Model: P0={prof['P0']:.0f} kN",
                 )
+                if has_field_depth_stages:
+                    sub_s = clean_ms_df[np.isclose(clean_ms_df["P0_num"], prof["P0"], atol=1.0)].dropna(subset=["Stress_kPa"])
+                    if len(sub_s) > 0:
+                        ax_10s.scatter(
+                            sub_s["Stress_kPa"].values,
+                            sub_s["z_num"].values,
+                            marker="s",
+                            s=55,
+                            color=col_c,
+                            edgecolor="black",
+                            zorder=8,
+                            label=f"Measured: P0={prof['P0']:.0f} kN",
+                        )
+
             ax_10s.invert_yaxis()
             ax_10s.set_xlabel("Axial Stress σ(z) = P(z)/A [kPa]", fontweight="bold", fontname="Times New Roman")
             ax_10s.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
-            ax_10s.set_title("Axial Stress Along Pile & Toe (All Load Steps)", fontweight="bold", fontname="Times New Roman")
+            ax_10s.set_title("Axial Stress Along Pile (Model vs. Field)", fontweight="bold", fontname="Times New Roman")
             ax_10s.grid(True, linestyle="--", alpha=0.5)
             ax_10s.legend(fontsize=7.5, loc="lower right")
             plt.tight_layout()
-            st.pyplot(fig_10s)
+            st.pyplot(fig_10s, use_container_width=False)
             fig_10s_for_excel = fig_10s
+
 
     st.subheader("3. Combined Depth Profile: Axial Load & Settlement Along the Pile")
     fig_comb, ax_load = plt.subplots(figsize=(10.5, 5.2))
