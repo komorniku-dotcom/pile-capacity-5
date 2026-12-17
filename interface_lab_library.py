@@ -27,7 +27,7 @@ MATERIAL_PROPS = {
     "Wood": {"E": 11000000, "gamma": 8.0},
     "HDPE Plastic": {"E": 1500000, "gamma": 9.5},
 }
-
+ 
 # Tuple format: (delta_peak_deg, w_peak_mm, delta_res_deg, w_res_mm)
 INTERFACE_SHEAR_DB = {
     "Concrete": {
