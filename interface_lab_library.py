@@ -1,6 +1,6 @@
 import numpy as np
 import pandas as pd
-
+ 
 # =========================================================================
 # CENTRAL INTERFACE DIRECT SHEAR LIBRARY (SOILS & ROCKS)
 # Anchored to sigma_n = 100 kPa direct shear curves: delta = arctan(tau / sigma_n)
