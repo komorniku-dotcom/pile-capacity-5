@@ -1437,7 +1437,7 @@ if len(layers_df) > 0:
     plt.tight_layout()
     st.pyplot(fig_ds)
     st.markdown("---")
-        st.subheader("5. Export Full Engineering Report to Excel (Print-Ready)")
+    st.subheader("5. Export Full Engineering Report to Excel (Print-Ready)")
     st.caption("Click 'Prepare Excel Report' when you are ready to export charts and tables (keeps the interface fast during editing).")
 
     if st.button("Prepare Full Excel Report with Charts", type="primary"):
