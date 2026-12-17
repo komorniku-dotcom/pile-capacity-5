@@ -817,64 +817,66 @@ else:
         if len(clean_ba) == 0 or len(test_layers_ba) == 0:
             st.warning("Please enter at least one positive field load-settlement point.")
         else:
-            p_meas = clean_ba["Measured Head Load P0 (kN)"].values.astype(float)
-            w_meas = clean_ba["Measured Head Settlement w0 (mm)"].values.astype(float)
+            with st.spinner("Calibrating site parameters (fast solver)..."):
+                p_meas = clean_ba["Measured Head Load P0 (kN)"].values.astype(float)
+                w_meas = clean_ba["Measured Head Settlement w0 (mm)"].values.astype(float)
+                base_sig_orig = test_layers_ba["Initial Pressuremeter σ'h (kPa)"].values.copy()
 
-            def _score_app(ls_v, lb_v):
-                df_try = test_layers_ba.copy()
-                df_try["Initial Pressuremeter σ'h (kPa)"] = test_layers_ba["Initial Pressuremeter σ'h (kPa)"] * ls_v
-                f_lim = find_max_friction_load_zero_base(df_try, E, D_test_ba)
-                err_sq = 0.0
-                for pm, wm in zip(p_meas, w_meas):
-                    if pm <= f_lim:
-                        res_p = run_pile_model_partial_load(df_try, E, D_test_ba, pm)
-                        w_pred = float(res_p[1].item(0) * 1000.0)
-                    else:
-                        lw, hw = 0.0, 0.5
-                        for _ in range(28):
-                            mw = 0.5 * (lw + hw)
-                            rt = run_pile_model_from_base(
-                                df_try, E, D_test_ba, mw, base_model_type,
+                def _score_app(ls_v, lb_v):
+                    df_try = test_layers_ba.copy()
+                    df_try["Initial Pressuremeter σ'h (kPa)"] = base_sig_orig * ls_v
+                    f_lim = find_max_friction_load_zero_base(df_try, E, D_test_ba)
+                    err_sq = 0.0
+                    for pm, wm in zip(p_meas, w_meas):
+                        if pm <= f_lim:
+                            res_p = run_pile_model_partial_load(df_try, E, D_test_ba, pm)
+                            w_pred = float(res_p[1].item(0) * 1000.0)
+                        else:
+                            lw, hw = 0.0, 0.5
+                            for _ in range(18):
+                                mw = 0.5 * (lw + hw)
+                                rt = run_pile_model_from_base(
+                                    df_try, E, D_test_ba, mw, base_model_type,
+                                    B_parab * lb_v, q_ult_hyp * lb_v, k_init_hyp * lb_v, default_base_table
+                                )
+                                if float(rt[4].item(0)) < pm:
+                                    lw = mw
+                                else:
+                                    hw = mw
+                            rf = run_pile_model_from_base(
+                                df_try, E, D_test_ba, 0.5 * (lw + hw), base_model_type,
                                 B_parab * lb_v, q_ult_hyp * lb_v, k_init_hyp * lb_v, default_base_table
                             )
-                            if float(rt[4].item(0)) < pm:
-                                lw = mw
-                            else:
-                                hw = mw
-                        rf = run_pile_model_from_base(
-                            df_try, E, D_test_ba, 0.5 * (lw + hw), base_model_type,
-                            B_parab * lb_v, q_ult_hyp * lb_v, k_init_hyp * lb_v, default_base_table
-                        )
-                        p_ach = float(rf[4].item(0))
-                        w_pred = float(rf[1].item(0) * 1000.0) + (0.15 * (pm - p_ach) if pm > p_ach + 5.0 else 0.0)
-                    err_sq += (w_pred - wm) ** 2
-                return float(np.sqrt(err_sq / len(p_meas)))
+                            p_ach = float(rf[4].item(0))
+                            w_pred = float(rf[1].item(0) * 1000.0) + (0.15 * (pm - p_ach) if pm > p_ach + 5.0 else 0.0)
+                        err_sq += (w_pred - wm) ** 2
+                    return float(np.sqrt(err_sq / len(p_meas)))
 
-            best_err, best_lam_s, best_lam_b = 1e18, 1.0, 1.0
-            b_coarse = np.linspace(0.4, 2.0, 9) if cal_base_opt else [1.0]
-            for ls in np.linspace(0.4, 2.0, 17):
-                for lb in b_coarse:
-                    ev = _score_app(float(ls), float(lb))
-                    if ev < best_err:
-                        best_err, best_lam_s, best_lam_b = ev, float(ls), float(lb)
+                best_err, best_lam_s, best_lam_b = 1e18, 1.0, 1.0
+                b_coarse = np.linspace(0.5, 2.5, 6) if cal_base_opt else [1.0]
+                for ls in np.linspace(0.5, 4.5, 9):
+                    for lb in b_coarse:
+                        ev = _score_app(float(ls), float(lb))
+                        if ev < best_err:
+                            best_err, best_lam_s, best_lam_b = ev, float(ls), float(lb)
 
-            b_fine = np.linspace(max(0.3, best_lam_b - 0.15), min(2.5, best_lam_b + 0.15), 7) if cal_base_opt else [1.0]
-            for ls in np.linspace(max(0.3, best_lam_s - 0.1), min(2.5, best_lam_s + 0.1), 11):
-                for lb in b_fine:
-                    ev = _score_app(float(ls), float(lb))
-                    if ev < best_err:
-                        best_err, best_lam_s, best_lam_b = ev, float(ls), float(lb)
+                b_fine = np.linspace(max(0.3, best_lam_b - 0.25), best_lam_b + 0.25, 5) if cal_base_opt else [1.0]
+                for ls in np.linspace(max(0.3, best_lam_s - 0.35), best_lam_s + 0.35, 6):
+                    for lb in b_fine:
+                        ev = _score_app(float(ls), float(lb))
+                        if ev < best_err:
+                            best_err, best_lam_s, best_lam_b = ev, float(ls), float(lb)
 
-            cal_full_df = full_soil_df.copy()
-            cal_full_df["Initial Pressuremeter σ'h (kPa)"] = (cal_full_df["Initial Pressuremeter σ'h (kPa)"] * best_lam_s).round(1)
-            st.session_state["ba_result"] = {
-                "lam_s": best_lam_s,
-                "lam_b": best_lam_b,
-                "rmse": best_err,
-                "cal_df": cal_full_df,
-                "D_test": D_test_ba,
-                "L_test": L_test_ba,
-            }
+                cal_full_df = full_soil_df.copy()
+                cal_full_df["Initial Pressuremeter σ'h (kPa)"] = (cal_full_df["Initial Pressuremeter σ'h (kPa)"] * best_lam_s).round(1)
+                st.session_state["ba_result"] = {
+                    "lam_s": best_lam_s,
+                    "lam_b": best_lam_b,
+                    "rmse": best_err,
+                    "cal_df": cal_full_df,
+                    "D_test": D_test_ba,
+                    "L_test": L_test_ba,
+                }
 
 
     if "ba_result" in st.session_state:
