@@ -5,7 +5,7 @@ import pandas as pd
 # CENTRAL INTERFACE DIRECT SHEAR LIBRARY (SOILS & ROCKS)
 # Anchored to sigma_n = 100 kPa direct shear curves: delta = arctan(tau / sigma_n)
 # =========================================================================
-
+ 
 SOIL_COLORS = {
     "Fill": "#d5d8dc",
     "Silt": "#d4efdf",
