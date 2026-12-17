@@ -1246,7 +1246,7 @@ if len(layers_df) > 0:
             ax_10w.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
             ax_10w.set_title("Displacement Along Pile (Model vs. Field)", fontweight="bold", fontname="Times New Roman")
             ax_10w.grid(True, linestyle="--", alpha=0.5)
-            ax_10w.legend(fontsize=7.5, loc="lower right")
+            ax_10w.legend(bbox_to_anchor=(1.02, 1.0), loc="upper left", borderaxespad=0.0, fontsize=7.5, framealpha=0.95)
             plt.tight_layout()
             st.pyplot(fig_10w, use_container_width=False)
             fig_10w_for_excel = fig_10w
@@ -1286,7 +1286,7 @@ if len(layers_df) > 0:
             ax_10s.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
             ax_10s.set_title("Axial Stress Along Pile (Model vs. Field)", fontweight="bold", fontname="Times New Roman")
             ax_10s.grid(True, linestyle="--", alpha=0.5)
-            ax_10s.legend(fontsize=7.5, loc="lower right")
+            ax_10s.legend(bbox_to_anchor=(1.02, 1.0), loc="upper left", borderaxespad=0.0, fontsize=7.5, framealpha=0.95)
             plt.tight_layout()
             st.pyplot(fig_10s, use_container_width=False)
             fig_10s_for_excel = fig_10s
