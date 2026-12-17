@@ -640,26 +640,9 @@ if work_mode == "Mode 1: Forward Prediction (Lab & Pressuremeter Data)":
 
 elif work_mode == "Mode 2: Field Load Test Comparison & Verification":
     st.markdown("### Field Load Test Data (Head & Depth Instrumentation Verification)")
-    st.caption("Add or remove rows freely to match the exact number and depths of sensors installed in your field load test.")
-
-    st.markdown("#### A. Pile Head Load-Settlement Measurements (P0 vs. w0)")
-    st.session_state["field_test_df"] = st.data_editor(
-        st.session_state["field_test_df"],
-        num_rows="dynamic",
-        use_container_width=True,
-        hide_index=True,
-        key="field_editor_mode2",
-        column_config={
-            "Measured Head Load P0 (kN)": st.column_config.NumberColumn("Measured Head Load P0 (kN)", min_value=0.0, step=50.0, format="%.1f"),
-            "Measured Head Settlement w0 (mm)": st.column_config.NumberColumn("Measured Head Settlement w0 (mm)", min_value=0.0, step=0.1, format="%.2f"),
-        },
-    )
-    field_test_df = st.session_state["field_test_df"].copy()
-
-    st.markdown("#### B. Multi-Stage Depth Instrumentation (By Exact Field Test Load P0)")
     st.caption(
-        "Add or remove rows freely for any number of sensors at any test load stage (e.g., 500 kN, 1000 kN). "
-        "Leave Displacement empty if a depth only has a Strain Gauge, or vice versa."
+        "Type all your numbers freely in the tables below without waiting. "
+        "When finished, click 'Apply & Save Field Measurements' once to update all graphs."
     )
 
     if "sc_multi_stage_sensors_df" not in st.session_state:
@@ -682,43 +665,66 @@ elif work_mode == "Mode 2: Field Load Test Comparison & Verification":
         )
 
     A_pile_inst = np.pi * (D ** 2) / 4.0
-    m_c1, m_c2 = st.columns(2)
-    with m_c1:
-        sg_input_mode = st.radio(
-            "Axial Sensor Input Unit:",
-            (
-                "Measured Axial Force P(z) [kN]",
-                "Measured Axial Stress σ(z) [kPa]",
-                "Measured Micro-Strain ε(z) [με]",
-            ),
-            horizontal=True,
-            key="sc_sg_unit_radio",
-        )
-    with m_c2:
-        tt_ref_mode = st.radio(
-            "Tell-Tale Displacement Datum:",
-            (
-                "Relative to Pile Head: Δw = w0 - w(z) [mm]",
-                "Absolute Settlement: w(z) [mm]",
-            ),
-            horizontal=True,
-            key="sc_tt_ref_radio",
+
+    with st.form("mode2_field_data_form", clear_on_submit=False):
+        st.markdown("#### A. Pile Head Load-Settlement Measurements (P0 vs. w0)")
+        edited_head_m2 = st.data_editor(
+            st.session_state["field_test_df"],
+            num_rows="dynamic",
+            use_container_width=True,
+            hide_index=True,
+            key="field_editor_mode2_form",
+            column_config={
+                "Measured Head Load P0 (kN)": st.column_config.NumberColumn("Measured Head Load P0 (kN)", min_value=0.0, step=50.0, format="%.1f"),
+                "Measured Head Settlement w0 (mm)": st.column_config.NumberColumn("Measured Head Settlement w0 (mm)", min_value=0.0, step=0.1, format="%.2f"),
+            },
         )
 
-    st.session_state["sc_multi_stage_sensors_df"] = st.data_editor(
-        st.session_state["sc_multi_stage_sensors_df"],
-        num_rows="dynamic",
-        use_container_width=True,
-        hide_index=True,
-        key="sc_multi_stage_editor",
-        column_config={
-            "Test Load P0 (kN)": st.column_config.NumberColumn("Test Load P0 (kN)", min_value=0.0, step=50.0, format="%.1f"),
-            "Sensor Depth z (m)": st.column_config.NumberColumn("Sensor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
-            "Axial Measurement P(z) / σ(z) / ε(z)": st.column_config.NumberColumn("Axial Measurement", min_value=0.0, step=10.0, format="%.2f"),
-            "Measured Disp (mm)": st.column_config.NumberColumn("Measured Disp (mm)", min_value=0.0, step=0.05, format="%.2f"),
-        },
-    )
+        st.markdown("#### B. Multi-Stage Depth Instrumentation (By Exact Field Test Load P0)")
+        m_c1, m_c2 = st.columns(2)
+        with m_c1:
+            sg_input_mode = st.radio(
+                "Axial Sensor Input Unit:",
+                (
+                    "Measured Axial Force P(z) [kN]",
+                    "Measured Axial Stress σ(z) [kPa]",
+                    "Measured Micro-Strain ε(z) [με]",
+                ),
+                horizontal=True,
+                key="sc_sg_unit_radio",
+            )
+        with m_c2:
+            tt_ref_mode = st.radio(
+                "Tell-Tale Displacement Datum:",
+                (
+                    "Relative to Pile Head: Δw = w0 - w(z) [mm]",
+                    "Absolute Settlement: w(z) [mm]",
+                ),
+                horizontal=True,
+                key="sc_tt_ref_radio",
+            )
 
+        edited_ms_m2 = st.data_editor(
+            st.session_state["sc_multi_stage_sensors_df"],
+            num_rows="dynamic",
+            use_container_width=True,
+            hide_index=True,
+            key="sc_multi_stage_editor_form",
+            column_config={
+                "Test Load P0 (kN)": st.column_config.NumberColumn("Test Load P0 (kN)", min_value=0.0, step=50.0, format="%.1f"),
+                "Sensor Depth z (m)": st.column_config.NumberColumn("Sensor Depth z (m)", min_value=0.0, max_value=float(L_pile), step=0.5, format="%.2f"),
+                "Axial Measurement P(z) / σ(z) / ε(z)": st.column_config.NumberColumn("Axial Measurement", min_value=0.0, step=10.0, format="%.2f"),
+                "Measured Disp (mm)": st.column_config.NumberColumn("Measured Disp (mm)", min_value=0.0, step=0.05, format="%.2f"),
+            },
+        )
+
+        submitted_m2 = st.form_submit_button("Apply & Save Field Measurements", type="primary", use_container_width=True)
+        if submitted_m2:
+            st.session_state["field_test_df"] = edited_head_m2.copy().reset_index(drop=True)
+            st.session_state["sc_multi_stage_sensors_df"] = edited_ms_m2.copy().reset_index(drop=True)
+            st.success("Field measurements saved and applied!")
+
+    field_test_df = st.session_state["field_test_df"].copy()
     raw_ms = st.session_state["sc_multi_stage_sensors_df"].copy()
     raw_ms["P0_num"] = pd.to_numeric(raw_ms["Test Load P0 (kN)"], errors="coerce")
     raw_ms["z_num"] = pd.to_numeric(raw_ms["Sensor Depth z (m)"], errors="coerce")
@@ -757,6 +763,7 @@ elif work_mode == "Mode 2: Field Load Test Comparison & Verification":
             active_tt_df = pd.DataFrame({"Depth z (m)": tt_sub["z_num"], "Measured Disp (mm)": tt_sub["disp_num"]}).reset_index(drop=True)
     else:
         st.session_state["sc_clean_multi_sensors"] = pd.DataFrame()
+
 
 else:
     st.markdown("### Mode 3: Back-Analysis & Site Calibration (Known Stratigraphy & Pile Properties)")
@@ -894,7 +901,7 @@ if len(layers_df) > 0:
     partial_loads = []
 
     if F_fric_at_zero_base > 0:
-        partial_loads = np.linspace(0.0, min(F_fric_at_zero_base, P_max_user), 40)
+        partial_loads = np.linspace(0.0, min(F_fric_at_zero_base, P_max_user), 15)
 
     for p_val in partial_loads:
         _, wt, we, wf, Pn, _, _, _, _, cf, _, _, _ = run_pile_model_partial_load(layers_df, E, D, p_val)
@@ -906,7 +913,7 @@ if len(layers_df) > 0:
         cum_fric_list.append(float(cf.item(-1)))
 
     if P_max_user > F_fric_at_zero_base:
-        wb_grid = np.linspace(0.0001, 0.15, 250)
+        wb_grid = np.linspace(0.0001, 0.15, 50)
         last_w_mm = w0_tot_list[-1] if len(w0_tot_list) > 0 else 0.0
         for wb in wb_grid:
             _, wt, we, wf, Pn, _, _, _, _, cf, _, _, _ = run_pile_model_from_base(
@@ -1430,171 +1437,147 @@ if len(layers_df) > 0:
     plt.tight_layout()
     st.pyplot(fig_ds)
     st.markdown("---")
-    st.subheader("5. Export Full Engineering Report to Excel (Print-Ready)")
+        st.subheader("5. Export Full Engineering Report to Excel (Print-Ready)")
+    st.caption("Click 'Prepare Excel Report' when you are ready to export charts and tables (keeps the interface fast during editing).")
 
-    excel_buffer = io.BytesIO()
-    with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
-        workbook = writer.book
+    if st.button("Prepare Full Excel Report with Charts", type="primary"):
+        excel_buffer = io.BytesIO()
+        with pd.ExcelWriter(excel_buffer, engine="xlsxwriter") as writer:
+            workbook = writer.book
 
-        summary_rows = (
-            ("Pile Material", pile_mat),
-            ("Elastic Modulus E (kPa)", f"{E:,.0f}"),
-            ("Pile Diameter D (m)", f"{D:.2f}"),
-            ("Operator-Set Pile Length L (m)", f"{L_pile:.2f}"),
-            ("Soil Profile Preset", soil_preset),
-            ("Evaluation Head Load P0 (kN)", f"{p0_eval:,.1f}"),
-            ("Total Head Settlement w0 (mm)", f"{w0_tot_eval:.2f}"),
-            ("Elastic Shortening (mm)", f"{w0_el_eval:.2f}"),
-            ("Friction/Base Settlement (mm)", f"{w0_fr_eval:.2f}"),
-            ("Base Load P_base (kN)", f"{float(P_node.item(-1)):,.1f}"),
-            ("Base Stress q_base (kPa)", f"{q_base:,.1f}"),
-        
-            ("Max Friction Load q_base=0 (kN)", f"{F_fric_at_zero_base:,.1f}"),
-            (
-                "Back-Analysis Site Calibration",
-                f"λ_σ = {st.session_state['ba_result']['lam_s']:.3f}, λ_base = {st.session_state['ba_result']['lam_b']:.3f} (RMSE={st.session_state['ba_result']['rmse']:.2f} mm)"
-                if "ba_result" in st.session_state
-                else "Not Applied (Initial Lab/Pressuremeter Data)",
-            ),
-        )
-
-        summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
-        summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
-
-        export_layers_df = pd.DataFrame({
-            "Layer": range(1, len(layers_df) + 1),
-            "Soil Type": layers_df["Soil Type"],
-            "Depth (m)": [f"{depths[i]:.2f} - {depths[i+1]:.2f}" for i in range(len(layers_df))],
-            "Total Disp (mm)": w_total_node[:-1] * 1000.0,
-            "Elastic Shortening (mm)": dw_elastic_seg * 1000.0,
-            "Friction Disp (mm)": w_fric_node[:-1] * 1000.0,
-            "Peak Shear (kPa)": t_peak_seg,
-            "Residual Shear (kPa)": t_res_seg,
-            "Mobilized Shear (kPa)": t_mob_seg,
-            "Layer Friction (kN)": F_fric_seg,
-            "Axial Load at Top (kN)": P_node[:-1],
-            "State": state_seg,
-        })
-        export_layers_df.to_excel(writer, sheet_name="Summary & Results", startrow=17, index=False)
-
-        ws_res = writer.sheets["Summary & Results"]
-        prof_fmt = workbook.add_format({"bold": True, "font_size": 16, "font_color": "#2e86c1", "font_name": "Times New Roman"})
-        title_fmt = workbook.add_format({"bold": True, "font_size": 13, "font_color": "#1f497d", "font_name": "Times New Roman"})
-
-        ws_res.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_res.write(1, 0, "Pile Geomechanical Analysis Report", title_fmt)
-        ws_res.set_column("A:B", 28)
-        ws_res.set_column("C:L", 16)
-        ws_res.set_landscape()
-        ws_res.fit_to_pages(1, 0)
-
-        full_soil_df.to_excel(writer, sheet_name="Soil Input Data", startrow=2, index=False)
-        ws_in = writer.sheets["Soil Input Data"]
-        ws_in.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_in.write(1, 0, "Input Soil Profile & Pressuremeter Parameters", title_fmt)
-        ws_in.set_column("A:H", 22)
-        ws_in.set_landscape()
-        ws_in.fit_to_pages(1, 0)
-
-        curve_df = pd.DataFrame({
-            "Head Load P0 (kN)": P0_list,
-            "Total Settlement w0 (mm)": w0_tot_list,
-            "Elastic Shortening (mm)": w0_el_list,
-            "Friction/Base Settlement (mm)": w0_fr_list,
-            "Base Load P_base (kN)": Pbase_list,
-            "Cumulative Friction (kN)": cum_fric_list,
-        })
-        curve_df.to_excel(writer, sheet_name="Load-Settlement Curve", startrow=2, index=False)
-        ws_curve = writer.sheets["Load-Settlement Curve"]
-        ws_curve.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_curve.write(1, 0, "Calculated Load-Settlement Curve Points", title_fmt)
-        ws_curve.set_column("A:F", 24)
-        if work_mode == "Mode 2: Field Load Test Comparison & Verification" and (len(active_sg_df) > 0 or len(active_tt_df) > 0):
-            ws_inst = workbook.add_worksheet("Depth Instrumentation")
-            ws_inst.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-            ws_inst.write(1, 0, f"Field Depth Instrumentation Comparison (Evaluation Load P0 = {p0_eval:,.1f} kN)", title_fmt)
-            ws_inst.set_column("A:E", 24)
-            next_r = 3
-            if len(active_sg_df) > 0:
-                sg_xl = active_sg_df.copy()
-                sg_xl["Model Force P(z) (kN)"] = np.round(np.interp(sg_xl["Depth z (m)"].values, depths, P_node), 1)
-                sg_xl["Diff (Meas - Model) (kN)"] = np.round(sg_xl["Force P(z) (kN)"] - sg_xl["Model Force P(z) (kN)"], 1)
-                sg_xl.to_excel(writer, sheet_name="Depth Instrumentation", startrow=next_r, index=False)
-                next_r += len(sg_xl) + 3
-            if len(active_tt_df) > 0:
-                tt_xl = active_tt_df.copy()
-                z_t_vals = tt_xl["Depth z (m)"].values
-                raw_t_vals = tt_xl["Measured Disp (mm)"].values
-                w_abs_vals = np.maximum(w0_tot_eval - raw_t_vals, 0.0) if tt_ref_mode == "Relative to Pile Head: Δw = w0 - w(z) [mm]" else raw_t_vals
-                tt_xl["Measured Abs. w(z) (mm)"] = np.round(w_abs_vals, 2)
-                tt_xl["Model Abs. w(z) (mm)"] = np.round(np.interp(z_t_vals, depths, w_total_node * 1000.0), 2)
-                tt_xl["Diff (Meas - Model) (mm)"] = np.round(tt_xl["Measured Abs. w(z) (mm)"] - tt_xl["Model Abs. w(z) (mm)"], 2)
-                tt_xl.to_excel(writer, sheet_name="Depth Instrumentation", startrow=next_r, index=False)
-
-        if "sim_10_df" in st.session_state:
-            sim_export_df = st.session_state["sim_10_df"]
-            sim_export_df.to_excel(writer, sheet_name="10-Step Simulation", startrow=2, index=False)
-            ws_sim = writer.sheets["10-Step Simulation"]
-            ws_sim.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-            ws_sim.write(1, 0, "10-Increment Simulated Load Test Results", title_fmt)
-            ws_sim.set_column("A:I", 20)
-            ws_sim.set_landscape()
-            ws_sim.fit_to_pages(1, 0)
-
-        if "sim_10_profiles" in st.session_state:
-            prof_rows = []
-            for prof in st.session_state["sim_10_profiles"]:
-                for z_val, w_val, sig_val, p_val in zip(prof["depths"], prof["w_mm"], prof["sigma_kPa"], prof["P_kN"]):
-                    prof_rows.append({
-                        "Step": prof["step"],
-                        "Head Load P0 (kN)": round(prof["P0"], 1),
-                        "Depth z (m)": round(float(z_val), 2),
-                        "Displacement w(z) (mm)": round(float(w_val), 3),
-                        "Axial Stress σ(z) (kPa)": round(float(sig_val), 1),
-                        "Axial Load P(z) (kN)": round(float(p_val), 1),
-                    })
-            pd.DataFrame(prof_rows).to_excel(writer, sheet_name="10-Step Depth Profiles", startrow=2, index=False)
-            ws_p10 = writer.sheets["10-Step Depth Profiles"]
-            ws_p10.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-            ws_p10.write(1, 0, "Depth Profiles (Displacement & Stress) Across 10 Load Steps", title_fmt)
-            ws_p10.set_column("A:F", 22)
-
-        ws_charts = workbook.add_worksheet("Engineering Charts")
-        ws_charts.write(0, 0, "Prof. Uri Komornik", prof_fmt)
-        ws_charts.write(1, 0, "Pile Analysis Graphical Output", title_fmt)
-        ws_charts.set_landscape()
-        ws_charts.fit_to_pages(1, 5)
-
-        chart_list = [
-            (fig_soil, "A4", 0.62),
-            (fig_ls, "J4", 0.62),
-            (fig_comb, "A30", 0.62),
-            (fig_ds, "A56", 0.62),
-        ]
-        if fig_10_for_excel is not None:
-            chart_list.append((fig_10_for_excel, "A82", 0.62))
-        if fig_10w_for_excel is not None:
-            chart_list.append((fig_10w_for_excel, "A108", 0.62))
-        if fig_10s_for_excel is not None:
-            chart_list.append((fig_10s_for_excel, "J108", 0.62))
-
-        for idx_c, (fig_obj, cell_pos, scale_val) in enumerate(chart_list):
-            img_buf = io.BytesIO()
-            fig_obj.savefig(img_buf, format="png", dpi=180, bbox_inches="tight")
-            img_buf.seek(0)
-            ws_charts.insert_image(
-                cell_pos,
-                f"chart_{idx_c}.png",
-                {
-                    "image_data": img_buf,
-                    "x_scale": scale_val,
-                    "y_scale": scale_val,
-                },
+            summary_rows = (
+                ("Pile Material", pile_mat),
+                ("Elastic Modulus E (kPa)", f"{E:,.0f}"),
+                ("Pile Diameter D (m)", f"{D:.2f}"),
+                ("Operator-Set Pile Length L (m)", f"{L_pile:.2f}"),
+                ("Soil Profile Preset", soil_preset),
+                ("Evaluation Head Load P0 (kN)", f"{p0_eval:,.1f}"),
+                ("Total Head Settlement w0 (mm)", f"{w0_tot_eval:.2f}"),
+                ("Elastic Shortening (mm)", f"{w0_el_eval:.2f}"),
+                ("Friction/Base Settlement (mm)", f"{w0_fr_eval:.2f}"),
+                ("Base Load P_base (kN)", f"{float(P_node.item(-1)):,.1f}"),
+                ("Base Stress q_base (kPa)", f"{q_base:,.1f}"),
+                ("Max Friction Load q_base=0 (kN)", f"{F_fric_at_zero_base:,.1f}"),
+                (
+                    "Back-Analysis Site Calibration",
+                    f"λ_σ = {st.session_state['ba_result']['lam_s']:.3f}, λ_base = {st.session_state['ba_result']['lam_b']:.3f} (RMSE={st.session_state['ba_result']['rmse']:.2f} mm)"
+                    if "ba_result" in st.session_state
+                    else "Not Applied (Initial Lab/Pressuremeter Data)",
+                ),
             )
 
-    st.download_button(
-        label="Download Full Excel Report with Charts (.xlsx)",
-        data=excel_buffer.getvalue(),
-        file_name=f"Pile_Full_Report_D{D}_L{L_pile:.1f}m.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
+            summary_df = pd.DataFrame.from_records(summary_rows, columns=("Parameter", "Value"))
+            summary_df.to_excel(writer, sheet_name="Summary & Results", startrow=2, index=False)
+
+            export_layers_df = pd.DataFrame({
+                "Layer": range(1, len(layers_df) + 1),
+                "Soil Type": layers_df["Soil Type"],
+                "Depth (m)": [f"{depths[i]:.2f} - {depths[i+1]:.2f}" for i in range(len(layers_df))],
+                "Total Disp (mm)": w_total_node[:-1] * 1000.0,
+                "Elastic Shortening (mm)": dw_elastic_seg * 1000.0,
+                "Friction Disp (mm)": w_fric_node[:-1] * 1000.0,
+                "Peak Shear (kPa)": t_peak_seg,
+                "Residual Shear (kPa)": t_res_seg,
+                "Mobilized Shear (kPa)": t_mob_seg,
+                "Layer Friction (kN)": F_fric_seg,
+                "Axial Load at Top (kN)": P_node[:-1],
+                "State": state_seg,
+            })
+            export_layers_df.to_excel(writer, sheet_name="Summary & Results", startrow=17, index=False)
+
+            ws_res = writer.sheets["Summary & Results"]
+            prof_fmt = workbook.add_format({"bold": True, "font_size": 16, "font_color": "#2e86c1", "font_name": "Times New Roman"})
+            title_fmt = workbook.add_format({"bold": True, "font_size": 13, "font_color": "#1f497d", "font_name": "Times New Roman"})
+
+            ws_res.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+            ws_res.write(1, 0, "Pile Geomechanical Analysis Report", title_fmt)
+            ws_res.set_column("A:B", 28)
+            ws_res.set_column("C:L", 16)
+            ws_res.set_landscape()
+            ws_res.fit_to_pages(1, 0)
+
+            full_soil_df.to_excel(writer, sheet_name="Soil Input Data", startrow=2, index=False)
+            ws_in = writer.sheets["Soil Input Data"]
+            ws_in.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+            ws_in.write(1, 0, "Input Soil Profile & Pressuremeter Parameters", title_fmt)
+            ws_in.set_column("A:H", 22)
+            ws_in.set_landscape()
+            ws_in.fit_to_pages(1, 0)
+
+            curve_df = pd.DataFrame({
+                "Head Load P0 (kN)": P0_list,
+                "Total Settlement w0 (mm)": w0_tot_list,
+                "Elastic Shortening (mm)": w0_el_list,
+                "Friction/Base Settlement (mm)": w0_fr_list,
+                "Base Load P_base (kN)": Pbase_list,
+                "Cumulative Friction (kN)": cum_fric_list,
+            })
+            curve_df.to_excel(writer, sheet_name="Load-Settlement Curve", startrow=2, index=False)
+            ws_curve = writer.sheets["Load-Settlement Curve"]
+            ws_curve.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+            ws_curve.write(1, 0, "Calculated Load-Settlement Curve Points", title_fmt)
+            ws_curve.set_column("A:F", 24)
+
+            if work_mode == "Mode 2: Field Load Test Comparison & Verification" and (len(active_sg_df) > 0 or len(active_tt_df) > 0):
+                ws_inst = workbook.add_worksheet("Depth Instrumentation")
+                ws_inst.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+                ws_inst.write(1, 0, f"Field Depth Instrumentation Comparison (Evaluation Load P0 = {p0_eval:,.1f} kN)", title_fmt)
+                ws_inst.set_column("A:E", 24)
+                next_r = 3
+                if len(active_sg_df) > 0:
+                    sg_xl = active_sg_df.copy()
+                    sg_xl["Model Force P(z) (kN)"] = np.round(np.interp(sg_xl["Depth z (m)"].values, depths, P_node), 1)
+                    sg_xl["Diff (Meas - Model) (kN)"] = np.round(sg_xl["Force P(z) (kN)"] - sg_xl["Model Force P(z) (kN)"], 1)
+                    sg_xl.to_excel(writer, sheet_name="Depth Instrumentation", startrow=next_r, index=False)
+                    next_r += len(sg_xl) + 3
+                if len(active_tt_df) > 0:
+                    tt_xl = active_tt_df.copy()
+                    z_t_vals = tt_xl["Depth z (m)"].values
+                    raw_t_vals = tt_xl["Measured Disp (mm)"].values
+                    w_abs_vals = np.maximum(w0_tot_eval - raw_t_vals, 0.0) if tt_ref_mode == "Relative to Pile Head: Δw = w0 - w(z) [mm]" else raw_t_vals
+                    tt_xl["Measured Abs. w(z) (mm)"] = np.round(w_abs_vals, 2)
+                    tt_xl["Model Abs. w(z) (mm)"] = np.round(np.interp(z_t_vals, depths, w_total_node * 1000.0), 2)
+                    tt_xl["Diff (Meas - Model) (mm)"] = np.round(tt_xl["Measured Abs. w(z) (mm)"] - tt_xl["Model Abs. w(z) (mm)"], 2)
+                    tt_xl.to_excel(writer, sheet_name="Depth Instrumentation", startrow=next_r, index=False)
+
+            if "sim_10_df" in st.session_state:
+                sim_export_df = st.session_state["sim_10_df"]
+                sim_export_df.to_excel(writer, sheet_name="10-Step Simulation", startrow=2, index=False)
+                ws_sim = writer.sheets["10-Step Simulation"]
+                ws_sim.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+                ws_sim.write(1, 0, "10-Increment Simulated Load Test Results", title_fmt)
+                ws_sim.set_column("A:I", 20)
+                ws_sim.set_landscape()
+                ws_sim.fit_to_pages(1, 0)
+
+            ws_charts = workbook.add_worksheet("Engineering Charts")
+            ws_charts.write(0, 0, "Prof. Uri Komornik", prof_fmt)
+            ws_charts.write(1, 0, "Pile Analysis Graphical Output", title_fmt)
+            ws_charts.set_landscape()
+            ws_charts.fit_to_pages(1, 5)
+
+            chart_list = [(fig_soil, "A4", 0.62), (fig_ls, "J4", 0.62), (fig_comb, "A30", 0.62), (fig_ds, "A56", 0.62)]
+            if fig_10_for_excel is not None:
+                chart_list.append((fig_10_for_excel, "A82", 0.62))
+            if fig_10w_for_excel is not None:
+                chart_list.append((fig_10w_for_excel, "A108", 0.62))
+            if fig_10s_for_excel is not None:
+                chart_list.append((fig_10s_for_excel, "J108", 0.62))
+
+            for idx_c, (fig_obj, cell_pos, scale_val) in enumerate(chart_list):
+                img_buf = io.BytesIO()
+                fig_obj.savefig(img_buf, format="png", dpi=150, bbox_inches="tight")
+                img_buf.seek(0)
+                ws_charts.insert_image(cell_pos, f"chart_{idx_c}.png", {"image_data": img_buf, "x_scale": scale_val, "y_scale": scale_val})
+
+        st.session_state["sc_ready_excel_bytes"] = excel_buffer.getvalue()
+        st.success("Excel Report is ready for download below!")
+
+    if "sc_ready_excel_bytes" in st.session_state:
+        st.download_button(
+            label="Download Full Excel Report with Charts (.xlsx)",
+            data=st.session_state["sc_ready_excel_bytes"],
+            file_name=f"Pile_Full_Report_D{D}_L{L_pile:.1f}m.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+
