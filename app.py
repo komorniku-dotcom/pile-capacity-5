@@ -1486,7 +1486,10 @@ if len(layers_df) > 0:
                 ("Friction/Base Settlement (mm)", f"{w0_fr_eval:.2f}"),
                 ("Base Load P_base (kN)", f"{float(P_node.item(-1)):,.1f}"),
                 ("Base Stress q_base (kPa)", f"{q_base:,.1f}"),
+                ("Ultimate Base Stress q_ult (kPa)", f"{q_ult_hyp:,.1f}"),
+                ("Initial Base Stiffness k_init (kPa/m)", f"{k_init_hyp:,.1f}"),
                 ("Max Friction Load q_base=0 (kN)", f"{F_fric_at_zero_base:,.1f}"),
+
                 (
                     "Back-Analysis Site Calibration",
                     f"λ_σ = {st.session_state['ba_result']['lam_s']:.3f}, λ_base = {st.session_state['ba_result']['lam_b']:.3f} (RMSE={st.session_state['ba_result']['rmse']:.2f} mm)"
