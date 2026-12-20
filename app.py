@@ -1549,6 +1549,10 @@ if len(layers_df) > 0:
             ws_curve.write(0, 0, "Prof. Uri Komornik", prof_fmt)
             ws_curve.write(1, 0, "Calculated Load-Settlement Curve Points", title_fmt)
             ws_curve.set_column("A:F", 24)
+            if len(st.session_state.get("field_test_df", pd.DataFrame())) > 0:
+                st.session_state["field_test_df"].to_excel(writer, sheet_name="Head_Load_Test", index=False)
+            if len(st.session_state.get("sc_multi_stage_sensors_df", pd.DataFrame())) > 0:
+                st.session_state["sc_multi_stage_sensors_df"].to_excel(writer, sheet_name="Depth_Sensors_By_Load", index=False)
 
             if work_mode == "Mode 2: Field Load Test Comparison & Verification" and (len(active_sg_df) > 0 or len(active_tt_df) > 0):
                 ws_inst = workbook.add_worksheet("Depth Instrumentation")
