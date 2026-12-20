@@ -451,12 +451,30 @@ def sync_depths_and_thickness(df, prev_df=None, pile_mat="Concrete"):
     return df
 
 
+if "pending_loaded_sidebar" in st.session_state:
+    _loaded_sb = st.session_state.pop("pending_loaded_sidebar")
+    for _k_sb, _v_sb in _loaded_sb.items():
+        if _k_sb in ("sc_pile_mat", "sc_base_model"):
+            st.session_state[_k_sb] = str(_v_sb)
+        elif _k_sb == "sc_E":
+            st.session_state[_k_sb] = int(round(float(_v_sb)))
+        else:
+            st.session_state[_k_sb] = float(_v_sb)
+
 st.sidebar.header("1. Pile Properties & Soil Preset")
-pile_mat = st.sidebar.selectbox("Pile Material", tuple(MATERIAL_PROPS.keys()))
+if "sc_pile_mat" not in st.session_state:
+    st.session_state["sc_pile_mat"] = "Concrete"
+pile_mat = st.sidebar.selectbox("Pile Material", tuple(MATERIAL_PROPS.keys()), key="sc_pile_mat")
 default_E = MATERIAL_PROPS[pile_mat]["E"]
-E = st.sidebar.number_input("Elastic Modulus E (kPa)", value=default_E, step=1000000)
-D = st.sidebar.number_input("Pile Diameter D (m)", min_value=0.2, max_value=3.0, value=0.6, step=0.05)
-L_pile = st.sidebar.number_input("Pile Length L (m)", min_value=1.0, max_value=100.0, value=10.0, step=0.5)
+if "sc_E" not in st.session_state:
+    st.session_state["sc_E"] = default_E
+E = st.sidebar.number_input("Elastic Modulus E (kPa)", step=1000000, key="sc_E")
+if "sc_D" not in st.session_state:
+    st.session_state["sc_D"] = 0.6
+D = st.sidebar.number_input("Pile Diameter D (m)", min_value=0.2, max_value=3.0, step=0.05, key="sc_D")
+if "sc_L" not in st.session_state:
+    st.session_state["sc_L"] = 10.0
+L_pile = st.sidebar.number_input("Pile Length L (m)", min_value=1.0, max_value=100.0, step=0.5, key="sc_L")
 
 soil_preset = st.sidebar.selectbox(
     "Soil Profile Preset",
@@ -492,7 +510,6 @@ if st.sidebar.checkbox("Show Model Theory & Manual", value=False, key="sc_help_c
         unsafe_allow_html=True,
     )
 
-
 preset_key = f"{pile_mat}_{soil_preset}"
 if "sc_layers_df" not in st.session_state or st.session_state.get("sc_preset_key") != preset_key:
     st.session_state["sc_layers_df"] = build_layered_profile_df(soil_preset, pile_mat)
@@ -500,12 +517,18 @@ if "sc_layers_df" not in st.session_state or st.session_state.get("sc_preset_key
 
 st.sidebar.markdown("---")
 st.sidebar.header("2. Load Range & Base Resistance")
-P_max_user = st.sidebar.number_input("Max Load for Curve P_max (kN):", min_value=100.0, max_value=50000.0, value=5000.0, step=100.0)
+if "sc_P_max" not in st.session_state:
+    st.session_state["sc_P_max"] = 5000.0
+P_max_user = st.sidebar.number_input("Max Load for Curve P_max (kN):", min_value=100.0, max_value=50000.0, step=100.0, key="sc_P_max")
 
+if "sc_base_model" not in st.session_state:
+    st.session_state["sc_base_model"] = "Hyperbolic (Classic Load Test)"
 base_model_type = st.sidebar.radio(
     "Base Resistance Model:",
     ("Hyperbolic (Classic Load Test)", "Parabolic (B * sqrt(w))", "Custom Load Test Table"),
+    key="sc_base_model",
 )
+
 
 if "sc_q_ult" not in st.session_state:
     st.session_state["sc_q_ult"] = 3500.0
@@ -1259,7 +1282,7 @@ if len(layers_df) > 0:
                     continue
                 col_c = cmap_steps(idx_p % 10)
                 ax_10s.plot(
-                    prof["sigma_kPa"],
+                    prof["P_kN"],
                     prof["depths"],
                     marker="^",
                     markersize=4.5,
@@ -1268,10 +1291,10 @@ if len(layers_df) > 0:
                     label=f"Model: P0={prof['P0']:.0f} kN",
                 )
                 if has_field_depth_stages:
-                    sub_s = clean_ms_df[np.isclose(clean_ms_df["P0_num"], prof["P0"], atol=1.0)].dropna(subset=["Stress_kPa"])
+                    sub_s = clean_ms_df[np.isclose(clean_ms_df["P0_num"], prof["P0"], atol=1.0)].dropna(subset=["Force_kN"])
                     if len(sub_s) > 0:
                         ax_10s.scatter(
-                            sub_s["Stress_kPa"].values,
+                            sub_s["Force_kN"].values,
                             sub_s["z_num"].values,
                             marker="s",
                             s=55,
@@ -1282,14 +1305,16 @@ if len(layers_df) > 0:
                         )
 
             ax_10s.invert_yaxis()
-            ax_10s.set_xlabel("Axial Stress σ(z) = P(z)/A [kPa]", fontweight="bold", fontname="Times New Roman")
+            ax_10s.set_xlabel("Axial Force P(z) [kN]", fontweight="bold", fontname="Times New Roman")
             ax_10s.set_ylabel("Depth z [m]", fontweight="bold", fontname="Times New Roman")
-            ax_10s.set_title("Axial Stress Along Pile (Model vs. Field)", fontweight="bold", fontname="Times New Roman")
+            ax_10s.set_title("Axial Force Along Pile (Model vs. Field)", fontweight="bold", fontname="Times New Roman")
             ax_10s.grid(True, linestyle="--", alpha=0.5)
             ax_10s.legend(bbox_to_anchor=(1.02, 1.0), loc="upper left", borderaxespad=0.0, fontsize=7.5, framealpha=0.95)
             plt.tight_layout()
             st.pyplot(fig_10s, use_container_width=False)
             fig_10s_for_excel = fig_10s
+
+
 
 
     st.subheader("3. Combined Depth Profile: Axial Load & Settlement Along the Pile")
