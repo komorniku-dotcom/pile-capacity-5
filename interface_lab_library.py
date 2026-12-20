@@ -14,6 +14,7 @@ SOIL_COLORS = {
     "Dense Sand": "#f5b041",
     "Clay": "#d98880",
     "Kurkar": "#d7bde2",
+    "Sandstone": "#f0b27a",
     "Chalk": "#ebdef0",
     "Soft Limestone": "#d6eaf8",
     "Hard Limestone / Dolomite": "#aeb6bf",
@@ -391,10 +392,15 @@ def render_shared_soil_toolbar(
                             if "Parameter" in sum_in.columns and "Value" in sum_in.columns:
                                 p_map = dict(zip(sum_in["Parameter"].astype(str), sum_in["Value"].astype(str)))
                                 for lbl_p, key_s, is_str in (
-                                    ("Pile Material", "sc_pile_mat", True), ("Elastic Modulus E (kPa)", "sc_E", False),
-                                    ("Pile Diameter D (m)", "sc_D", False), ("Operator-Set Pile Length L (m)", "sc_L", False),
-                                    ("Evaluation Head Load P0 (kN)", "sc_P_max", False), ("Base Stress q_base (kPa)", "sc_q_ult", False),
+                                    ("Pile Material", "sc_pile_mat", True),
+                                    ("Elastic Modulus E (kPa)", "sc_E", False),
+                                    ("Pile Diameter D (m)", "sc_D", False),
+                                    ("Operator-Set Pile Length L (m)", "sc_L", False),
+                                    ("Evaluation Head Load P0 (kN)", "sc_P_max", False),
+                                    ("Ultimate Base Stress q_ult (kPa)", "sc_q_ult", False),
+                                    ("Initial Base Stiffness k_init (kPa/m)", "sc_k_init", False),
                                 ):
+
                                     if lbl_p in p_map:
                                         raw_v = p_map[lbl_p].replace(",", "").strip()
                                         pending_sb[key_s] = raw_v if is_str else float(raw_v)
