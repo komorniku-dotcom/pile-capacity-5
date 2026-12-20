@@ -241,6 +241,21 @@ def render_shared_soil_toolbar(
             st.session_state[local_df_key] = master_copy.reset_index(drop=True)
             st.rerun()
 
+    sidebar_params = {}
+    for k_sb, k_meta in (
+        ("sc_pile_mat", "Material"),
+        ("sc_E", "E_kPa"),
+        ("sc_D", "D_m"),
+        ("sc_L", "L_m"),
+        ("sc_P_max", "P_max_kN"),
+        ("sc_base_model", "Base_Model"),
+        ("sc_q_ult", "q_ult_kPa"),
+        ("sc_k_init", "k_init_kPa_m"),
+        ("sc_B_parab", "B_parab"),
+    ):
+        if k_sb in st.session_state:
+            sidebar_params[k_meta] = st.session_state[k_sb]
+
     xl_out = io.BytesIO()
     with pd.ExcelWriter(xl_out, engine="xlsxwriter") as writer:
         st.session_state[local_df_key].to_excel(writer, sheet_name="Soil_Profile", index=False)
@@ -251,8 +266,9 @@ def render_shared_soil_toolbar(
         multi_key = f"{project_prefix}_multi_stage_sensors_df"
         if multi_key in st.session_state and isinstance(st.session_state[multi_key], pd.DataFrame):
             st.session_state[multi_key].to_excel(writer, sheet_name="Depth_Sensors_By_Load", index=False)
-        meta_df = pd.DataFrame([{"Project_Name": proj_name, "Material": mat_name, "Prefix": project_prefix}])
-        meta_df.to_excel(writer, sheet_name="Project_Meta", index=False)
+        meta_row = {"Project_Name": proj_name, "Material": mat_name, "Prefix": project_prefix}
+        meta_row.update(sidebar_params)
+        pd.DataFrame([meta_row]).to_excel(writer, sheet_name="Project_Meta", index=False)
 
     xl_bytes = xl_out.getvalue()
     safe_fname = "".join(c if c.isalnum() or c in ("_", "-") else "_" for c in proj_name) + ".xlsx"
@@ -275,15 +291,9 @@ def render_shared_soil_toolbar(
         f"""
         <div style="margin-top:-6px; margin-bottom:4px;">
             <button id="saveAsBtn_{local_df_key}" style="
-                font-family: 'Times New Roman', serif;
-                font-size: 13.5px;
-                background-color: #ebf5fb;
-                color: #1f497d;
-                border: 1px solid #2e86c1;
-                border-radius: 5px;
-                padding: 4px 12px;
-                cursor: pointer;
-                font-weight: bold;
+                font-family: 'Times New Roman', serif; font-size: 13.5px;
+                background-color: #ebf5fb; color: #1f497d; border: 1px solid #2e86c1;
+                border-radius: 5px; padding: 4px 12px; cursor: pointer; font-weight: bold;
             ">Choose Folder on PC &amp; Save Project As... ({safe_fname})</button>
             <span id="saveStatus_{local_df_key}" style="font-family:'Times New Roman', serif; font-size:12.5px; color:#117864; margin-left:8px;"></span>
         </div>
@@ -298,33 +308,24 @@ def render_shared_soil_toolbar(
                 try {{
                     const handle = await window.showSaveFilePicker({{
                         suggestedName: {json.dumps(safe_fname)},
-                        types: [{{
-                            description: "Excel Project File",
-                            accept: {{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"]}}
-                        }}]
+                        types: [{{description: "Excel Project File", accept: {{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"]}}}}]
                     }});
                     const writable = await handle.createWritable();
                     await writable.write(blob);
                     await writable.close();
                     document.getElementById("saveStatus_{local_df_key}").innerText = "Saved to selected folder!";
-                }} catch (err) {{
-                    if (err.name !== "AbortError") {{
-                        document.getElementById("saveStatus_{local_df_key}").innerText = "Use 'Save Full Project (.xlsx)' button above.";
-                    }}
-                }}
+                }} catch (err) {{}}
             }} else {{
                 const a = document.createElement("a");
                 a.href = URL.createObjectURL(blob);
                 a.download = {json.dumps(safe_fname)};
                 a.click();
-                document.getElementById("saveStatus_{local_df_key}").innerText = "Downloaded to default browser folder.";
             }}
         }};
         </script>
         """,
         height=38,
     )
-
     if show_imp:
         up_file = st.file_uploader(
             "Select Saved Project or Soil Profile Excel File (.xlsx):",
@@ -337,9 +338,15 @@ def render_shared_soil_toolbar(
                 try:
                     xl_file = pd.ExcelFile(up_file)
                     sheet_names = xl_file.sheet_names
-                    soil_sheet = "Soil_Profile" if "Soil_Profile" in sheet_names else sheet_names[0]
-                    imp_df = pd.read_excel(xl_file, sheet_name=soil_sheet)
+                    if "Soil_Profile" in sheet_names:
+                        imp_df = pd.read_excel(xl_file, sheet_name="Soil_Profile")
+                    elif "Soil Input Data" in sheet_names:
+                        imp_df = pd.read_excel(xl_file, sheet_name="Soil Input Data", skiprows=2)
+                    else:
+                        imp_df = pd.read_excel(xl_file, sheet_name=sheet_names[0])
+
                     if "Layer Thickness (m)" in imp_df.columns and "Soil Type" in imp_df.columns:
+                        imp_df = imp_df.dropna(subset=["Layer Thickness (m)", "Soil Type"]).reset_index(drop=True)
                         th_col = pd.to_numeric(imp_df["Layer Thickness (m)"], errors="coerce").fillna(1.0).clip(lower=0.05)
                         imp_df["Layer Thickness (m)"] = th_col.round(3)
                         imp_df["Bottom Depth (m)"] = th_col.cumsum().round(3)
@@ -366,18 +373,40 @@ def render_shared_soil_toolbar(
                             sens_df = pd.read_excel(xl_file, sheet_name="Depth_Sensors_By_Load")
                             st.session_state[f"{project_prefix}_multi_stage_sensors_df"] = sens_df.copy()
 
+                        pending_sb = {}
                         if "Project_Meta" in sheet_names:
                             meta_in = pd.read_excel(xl_file, sheet_name="Project_Meta")
-                            if len(meta_in) > 0 and "Project_Name" in meta_in.columns:
-                                st.session_state["active_project_name"] = str(meta_in.at[0, "Project_Name"])
+                            if len(meta_in) > 0:
+                                if "Project_Name" in meta_in.columns and pd.notna(meta_in.at[0, "Project_Name"]):
+                                    st.session_state["active_project_name"] = str(meta_in.at[0, "Project_Name"])
+                                for col_m, key_s in (
+                                    ("Material", "sc_pile_mat"), ("E_kPa", "sc_E"), ("D_m", "sc_D"),
+                                    ("L_m", "sc_L"), ("P_max_kN", "sc_P_max"), ("Base_Model", "sc_base_model"),
+                                    ("q_ult_kPa", "sc_q_ult"), ("k_init_kPa_m", "sc_k_init"), ("B_parab", "sc_B_parab"),
+                                ):
+                                    if col_m in meta_in.columns and pd.notna(meta_in.at[0, col_m]):
+                                        pending_sb[key_s] = meta_in.at[0, col_m]
+                        elif "Summary & Results" in sheet_names:
+                            sum_in = pd.read_excel(xl_file, sheet_name="Summary & Results", skiprows=2)
+                            if "Parameter" in sum_in.columns and "Value" in sum_in.columns:
+                                p_map = dict(zip(sum_in["Parameter"].astype(str), sum_in["Value"].astype(str)))
+                                for lbl_p, key_s, is_str in (
+                                    ("Pile Material", "sc_pile_mat", True), ("Elastic Modulus E (kPa)", "sc_E", False),
+                                    ("Pile Diameter D (m)", "sc_D", False), ("Operator-Set Pile Length L (m)", "sc_L", False),
+                                    ("Evaluation Head Load P0 (kN)", "sc_P_max", False), ("Base Stress q_base (kPa)", "sc_q_ult", False),
+                                ):
+                                    if lbl_p in p_map:
+                                        raw_v = p_map[lbl_p].replace(",", "").strip()
+                                        pending_sb[key_s] = raw_v if is_str else float(raw_v)
 
+                        if pending_sb:
+                            st.session_state["pending_loaded_sidebar"] = pending_sb
                         st.session_state[f"{local_df_key}_last_up"] = file_sig
                         st.rerun()
                     else:
                         st.error("Excel must contain 'Layer Thickness (m)' and 'Soil Type' columns.")
                 except Exception as exc:
                     st.error(f"Failed to read Project Excel: {exc}")
-
 
 def render_comparison_report_builder(
     soil_df: pd.DataFrame = None,
