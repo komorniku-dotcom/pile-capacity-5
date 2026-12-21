@@ -454,7 +454,7 @@ def sync_depths_and_thickness(df, prev_df=None, pile_mat="Concrete"):
 if "pending_loaded_sidebar" in st.session_state:
     _loaded_sb = st.session_state.pop("pending_loaded_sidebar")
     for _k_sb, _v_sb in _loaded_sb.items():
-        if _k_sb in ("sc_pile_mat", "sc_base_model"):
+        if _k_sb in ("sc_pile_mat", "sc_base_model", "sc_pm_mode"):
             st.session_state[_k_sb] = str(_v_sb)
         elif _k_sb == "sc_E":
             st.session_state[_k_sb] = int(round(float(_v_sb)))
@@ -479,6 +479,43 @@ L_pile = st.sidebar.number_input("Pile Length L (m)", min_value=1.0, max_value=1
 soil_preset = st.sidebar.selectbox(
     "Soil Profile Preset",
     (
+        "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)",
+        "Soil Over Rock Socket (Clay, Marl, Chalk, Limestone)",
+        "Dense Sand",
+        "Loose Sand",
+        "Clay",
+        "Marl",
+        "Silt",
+        "Chalk",
+        "Soft Limestone",
+        "Hard Limestone / Dolomite",
+    ),
+)
+
+st.sidebar.markdown("---")
+st.sidebar.subheader("Groundwater & Pressuremeter Input")
+if "sc_pm_mode" not in st.session_state:
+    st.session_state["sc_pm_mode"] = "Effective Stress σ'h (kPa) — GWT Already Deducted"
+pm_input_mode = st.sidebar.radio(
+    "Pressuremeter Column Value Represents:",
+    (
+        "Effective Stress σ'h (kPa) — GWT Already Deducted",
+        "Total Pressure P0_total (kPa) — Deduct Groundwater u0",
+    ),
+    key="sc_pm_mode",
+)
+if "sc_gwt_depth" not in st.session_state:
+    st.session_state["sc_gwt_depth"] = 5.0
+gwt_depth_m = 9999.0
+if "Total Pressure" in pm_input_mode:
+    gwt_depth_m = st.sidebar.number_input(
+        "Groundwater Table Depth z_GWT (m):",
+        min_value=0.0,
+        max_value=200.0,
+        step=0.5,
+        key="sc_gwt_depth",
+    )
+
         "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)",
         "Soil Over Rock Socket (Clay, Marl, Chalk, Limestone)",
         "Dense Sand",
@@ -620,7 +657,38 @@ if len(edited_df) > 0:
         st.session_state["sc_layers_df"] = synced_df
         st.rerun()
 
-full_soil_df = st.session_state["sc_layers_df"].copy().reset_index(drop=True)
+raw_input_soil_df = st.session_state["sc_layers_df"].copy().reset_index(drop=True)
+full_soil_df = raw_input_soil_df.copy()
+
+if "Total Pressure" in pm_input_mode and len(full_soil_df) > 0:
+    z_bots = full_soil_df["Bottom Depth (m)"].values.astype(float)
+    z_tops = np.concatenate(([0.0], z_bots[:-1]))
+    z_mids = 0.5 * (z_tops + z_bots)
+    u0_kpa = np.maximum(0.0, 9.81 * (z_mids - float(gwt_depth_m)))
+    p_tot_vals = full_soil_df["Initial Pressuremeter σ'h (kPa)"].values.astype(float)
+    sig_eff_vals = np.maximum(0.0, p_tot_vals - u0_kpa)
+    full_soil_df["Initial Pressuremeter σ'h (kPa)"] = np.round(sig_eff_vals, 1)
+
+    gwt_preview_df = pd.DataFrame({
+        "Layer": range(1, len(full_soil_df) + 1),
+        "Soil Type": full_soil_df["Soil Type"],
+        "Depth Interval (m)": [f"{z_tops[i]:.2f} - {z_bots[i]:.2f}" for i in range(len(full_soil_df))],
+        "Mid-Depth z (m)": np.round(z_mids, 2),
+        "Input P0_total (kPa)": np.round(p_tot_vals, 1),
+        "Pore Water u0 (kPa)": np.round(u0_kpa, 1),
+        "Effective σ'h Used (kPa)": np.round(sig_eff_vals, 1),
+    })
+    st.info(
+        f"Groundwater Table Active at z_GWT = {gwt_depth_m:.2f} m: "
+        "Hydrostatic pore pressure u0 = 9.81·(z - z_GWT) is automatically deducted below GWT to obtain effective σ'h."
+    )
+    with st.expander("View Effective Stress Conversion Table (P0_total - u0 -> σ'h)", expanded=True):
+        st.dataframe(gwt_preview_df, use_container_width=True, hide_index=True)
+else:
+    st.caption(
+        "Pressuremeter Mode: Effective Horizontal Stress σ'h (kPa) — assumes groundwater pore pressure is already deducted."
+    )
+
 layers_df = slice_layers_to_pile_length(full_soil_df, L_pile)
 
 if "field_test_df" not in st.session_state:
@@ -914,8 +982,10 @@ else:
         if st.button("Save & Apply Calibrated Site Profile (Shaft + Base) to Active Design"):
             st.session_state["sc_layers_df"] = ba_res["cal_df"].copy()
             st.session_state["pending_ba_lam_b"] = float(ba_res["lam_b"])
+            st.session_state["pending_loaded_sidebar"] = {
+                "sc_pm_mode": "Effective Stress σ'h (kPa) — GWT Already Deducted"
+            }
             st.rerun()
-
 
 
 if len(layers_df) > 0:
