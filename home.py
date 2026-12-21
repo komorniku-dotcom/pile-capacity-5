@@ -144,12 +144,12 @@ with row2_c3:
     st.markdown(
         """
         <div class="module-card">
-            <div class="module-title">6. Hollow Pile — Mid-Depth Plug &amp; Clay Intrusion</div>
-            <div class="module-desc">
-                Long pipe piles extended to depth L for lateral resistance with an internal plug diaphragm at z<sub>plug</sub> &le; L,
-                accounting for soft clay intrusion above the plug (inner + outer friction) and lower skirt load transfer.
-            </div>
+        <div class="module-title">6. Hollow Pile — Mid-Depth Plug &amp; Soft Soil Intrusion</div>
+        <div class="module-desc">
+            Long pipe piles extended to depth L for lateral resistance with an internal plug diaphragm at z<sub>plug</sub> &le; L,
+            accounting for soft soil intrusion above the plug (inner + outer friction) and lower skirt load transfer.
         </div>
+
         """,
         unsafe_allow_html=True,
     )
@@ -341,7 +341,7 @@ with st.expander("Nomenclature & Symbol Glossary (All 9 Models)", expanded=False
           <ul>
             <li><strong>H<sub>plug</sub></strong> [m] — Height of the internal soil plug inside an open-ended hollow pile.</li>
             <li><strong>z<sub>plug</sub></strong> [m] — Depth of the internal structural diaphragm plate in a mid-depth plugged hollow pile (<em>z<sub>plug</sub> &le; L</em>).</li>
-            <li><strong>H<sub>clay</sub></strong> [m] — Height of soft clay intrusion above the mid-depth diaphragm plate.</li>
+            <li><strong>H<sub>soil</sub></strong> [m] — Height of soft soil intrusion above the mid-depth diaphragm plate.</li>
           </ul>
 
           <h4 style="color: #1f497d; font-weight: bold; margin-bottom: 6px;">5. Swelling Clays &amp; Back-Analysis Calibration Parameters</h4>
@@ -366,7 +366,7 @@ selected_manual = st.selectbox(
         "Module 3: Hollow Pile — Compression",
         "Module 4: Hollow Pile — Tension & Soil Plug",
         "Module 5: Hollow Pile — Partial Toe Constriction",
-        "Module 6: Hollow Pile — Mid-Depth Plug & Clay Intrusion",
+        "Module 6: Hollow Pile — Mid-Depth Plug & Soft Soil Intrusion",
         "Module 7: Pile in Swelling Clays",
     ),
 )
@@ -476,19 +476,19 @@ elif selected_manual == "Module 5: Hollow Pile — Partial Toe Constriction":
         unsafe_allow_html=True,
     )
 
-elif selected_manual == "Module 6: Hollow Pile — Mid-Depth Plug & Clay Intrusion":
+elif selected_manual == "Module 6: Hollow Pile — Mid-Depth Plug & Soft Soil Intrusion":
     st.markdown(
         """
         <div class="module-card">
-          <div class="module-title">Module 6: Hollow Pile — Mid-Depth Plug &amp; Clay Intrusion (Theory &amp; Manual)</div>
+          <div class="module-title">Module 6: Hollow Pile — Mid-Depth Plug &amp; Soft Soil Intrusion (Theory &amp; Manual)</div>
           <div class="module-desc">
             <p><strong>1. Physical Mechanism &amp; Governing Equations:</strong><br>
             Long hollow piles driven to depth <em>L</em> for lateral/scour stability often incorporate a structural diaphragm plate at mid-depth <em>z<sub>plug</sub> &le; L</em>:<br>
-            &bull; <strong>Upper Zone (0 &le; z &le; z<sub>plug</sub>):</strong> Soft clay intrusion fills the upper bore to height <em>H<sub>clay</sub></em>, mobilizing both outer shaft friction (<em>U<sub>out</sub></em>) and internal clay-wall adhesion (<em>U<sub>in</sub></em>).<br>
+            &bull; <strong>Upper Zone (0 &le; z &le; z<sub>plug</sub>):</strong> Soft Soil intrusion fills the upper bore to height <em>H<sub>soil</sub></em>, mobilizing both outer shaft friction (<em>U<sub>out</sub></em>) and internal soil-wall adhesion (<em>U<sub>in</sub></em>).<br>
             &bull; <strong>At Diaphragm Depth (z = z<sub>plug</sub>):</strong> Full cross-sectional bearing <em>P<sub>diaphragm</sub> = A<sub>total</sub> &middot; q<sub>plug</sub>(w<sub>plug</sub>)</em> transfers axial load into the soil core.<br>
             &bull; <strong>Lower Skirt Zone (z<sub>plug</sub> &lt; z &le; L):</strong> The lower open steel skirt transfers remaining axial load through outer and inner skirt friction (<em>U<sub>out</sub> + U<sub>in</sub></em>) plus annular wall tip bearing (<em>A<sub>wall</sub> &middot; q<sub>toe</sub></em>).</p>
             <p><strong>2. Step-by-Step User Instructions:</strong><br>
-            1. Set total pile length <em>L</em>, diaphragm plug depth <em>z<sub>plug</sub></em>, and clay intrusion height <em>H<sub>clay</sub></em>.<br>
+            1. Set total pile length <em>L</em>, diaphragm plug depth <em>z<sub>plug</sub></em>, and soft soil intrusion height <em>H<sub>soil</sub></em>
             2. Configure diaphragm bearing parameters (<em>q<sub>ult,plug</sub>, k<sub>plug</sub></em>) and lower toe bearing parameters.<br>
             3. Inspect the axial force jump at <em>z = z<sub>plug</sub></em> and the shear distribution above and below the diaphragm.</p>
           </div>
