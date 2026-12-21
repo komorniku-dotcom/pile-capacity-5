@@ -673,8 +673,13 @@ if "Total Pressure" in pm_input_mode and len(full_soil_df) > 0:
     with st.expander("View Effective Stress Conversion Table (P0_total - u0 -> σ'h)", expanded=True):
         st.dataframe(gwt_preview_df, use_container_width=True, hide_index=True)
 else:
-    st.caption(
-        "Pressuremeter Mode: Effective Horizontal Stress σ'h (kPa) — assumes groundwater pore pressure is already deducted."
+    st.markdown(
+        """
+        <div style="font-family: 'Times New Roman', Times, serif; font-size: 15px; font-weight: bold; color: #1f497d; background-color: #ebf5fb; padding: 8px 12px; border-left: 4px solid #1f497d; border-radius: 4px; margin-top: 6px; margin-bottom: 8px;">
+            Pressuremeter Mode: Effective Horizontal Stress &sigma;'<sub>h</sub> (kPa) &mdash; Groundwater pore pressure (u<sub>0</sub>) is already deducted.
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
 layers_df = slice_layers_to_pile_length(full_soil_df, L_pile)
