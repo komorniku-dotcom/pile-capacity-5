@@ -39,6 +39,7 @@ INTERFACE_SHEAR_DB = {
         "Silt": (27.5, 4.0, 23.5, 10.0),
         "Fill": (25.0, 4.0, 24.0, 9.0),
         "Kurkar": (39.0, 2.0, 33.0, 10.0),
+        "Sandstone": (40.0, 1.8, 34.0, 9.0),
         "Chalk": (35.0, 1.5, 27.0, 6.0),
         "Soft Limestone": (39.5, 1.2, 32.0, 5.0),
         "Hard Limestone / Dolomite": (44.0, 0.8, 36.0, 4.0),
@@ -52,6 +53,7 @@ INTERFACE_SHEAR_DB = {
         "Silt": (22.0, 4.0, 18.5, 10.0),
         "Fill": (20.5, 4.0, 19.0, 9.0),
         "Kurkar": (33.0, 2.0, 28.5, 10.0),
+        "Sandstone": (34.0, 1.8, 29.0, 9.0),
         "Chalk": (28.5, 1.5, 22.5, 6.0),
         "Soft Limestone": (32.0, 1.2, 26.5, 5.0),
         "Hard Limestone / Dolomite": (35.5, 0.8, 29.0, 4.0),
@@ -65,6 +67,7 @@ INTERFACE_SHEAR_DB = {
         "Silt": (18.5, 2.5, 16.5, 10.0),
         "Fill": (17.5, 3.0, 16.5, 9.0),
         "Kurkar": (25.0, 1.5, 22.5, 10.0),
+        "Sandstone": (25.5, 1.4, 23.0, 9.0),
         "Chalk": (22.0, 1.2, 18.5, 6.0),
         "Soft Limestone": (24.5, 1.0, 21.0, 5.0),
         "Hard Limestone / Dolomite": (27.0, 0.8, 23.0, 4.0),
@@ -78,6 +81,7 @@ INTERFACE_SHEAR_DB = {
         "Silt": (25.0, 4.2, 21.5, 10.0),
         "Fill": (23.0, 4.5, 21.5, 9.0),
         "Kurkar": (35.5, 2.5, 30.5, 10.0),
+        "Sandstone": (36.5, 2.2, 31.0, 9.0),
         "Chalk": (31.0, 1.8, 24.5, 6.0),
         "Soft Limestone": (34.5, 1.5, 28.0, 5.0),
         "Hard Limestone / Dolomite": (38.0, 1.0, 31.0, 4.0),
@@ -91,6 +95,7 @@ INTERFACE_SHEAR_DB = {
         "Silt": (15.0, 2.5, 13.5, 10.0),
         "Fill": (14.0, 3.0, 13.0, 9.0),
         "Kurkar": (20.0, 1.5, 18.0, 10.0),
+        "Sandstone": (20.5, 1.4, 18.5, 9.0),
         "Chalk": (18.0, 1.2, 15.0, 6.0),
         "Soft Limestone": (20.0, 1.0, 17.0, 5.0),
         "Hard Limestone / Dolomite": (22.5, 0.8, 19.0, 4.0),
@@ -253,7 +258,10 @@ def render_shared_soil_toolbar(
         ("sc_q_ult", "q_ult_kPa"),
         ("sc_k_init", "k_init_kPa_m"),
         ("sc_B_parab", "B_parab"),
+        ("sc_pm_mode", "PM_Mode"),
+        ("sc_gwt_depth", "GWT_Depth_m"),
     ):
+
         if k_sb in st.session_state:
             sidebar_params[k_meta] = st.session_state[k_sb]
 
@@ -384,6 +392,7 @@ def render_shared_soil_toolbar(
                                     ("Material", "sc_pile_mat"), ("E_kPa", "sc_E"), ("D_m", "sc_D"),
                                     ("L_m", "sc_L"), ("P_max_kN", "sc_P_max"), ("Base_Model", "sc_base_model"),
                                     ("q_ult_kPa", "sc_q_ult"), ("k_init_kPa_m", "sc_k_init"), ("B_parab", "sc_B_parab"),
+                                    ("PM_Mode", "sc_pm_mode"), ("GWT_Depth_m", "sc_gwt_depth"),
                                 ):
                                     if col_m in meta_in.columns and pd.notna(meta_in.at[0, col_m]):
                                         pending_sb[key_s] = meta_in.at[0, col_m]
