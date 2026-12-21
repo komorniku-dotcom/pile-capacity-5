@@ -516,18 +516,6 @@ if "Total Pressure" in pm_input_mode:
         key="sc_gwt_depth",
     )
 
-        "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)",
-        "Soil Over Rock Socket (Clay, Marl, Chalk, Limestone)",
-        "Dense Sand",
-        "Loose Sand",
-        "Clay",
-        "Marl",
-        "Silt",
-        "Chalk",
-        "Soft Limestone",
-        "Hard Limestone / Dolomite",
-    ),
-)
 st.sidebar.markdown("---")
 if st.sidebar.checkbox("Show Model Theory & Manual", value=False, key="sc_help_cb"):
     st.sidebar.markdown(
