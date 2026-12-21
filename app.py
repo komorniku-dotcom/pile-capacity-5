@@ -79,7 +79,7 @@ def calc_base_load(w_base_m, base_model_type, A, B_parab, q_ult_hyp, k_init_hyp,
     return float(np.interp(w_base_m * 1000.0, w_mm_arr, p_kn_arr))
 
 
-def slice_layers_to_pile_length(raw_layers_df, L_pile):
+def slice_layers_to_pile_length(raw_layers_df, L_pile, max_dz=1.0):
     rows = []
     z_prev = 0.0
     for i in range(len(raw_layers_df)):
@@ -87,24 +87,33 @@ def slice_layers_to_pile_length(raw_layers_df, L_pile):
         z_bot = float(row["Bottom Depth (m)"])
         if z_prev >= L_pile - 1e-6:
             break
-        if z_bot > L_pile + 1e-6:
-            row["Bottom Depth (m)"] = round(L_pile, 3)
-            row["Layer Thickness (m)"] = round(L_pile - z_prev, 3)
-            rows.append(row)
-            z_prev = L_pile
+        z_end = min(z_bot, L_pile)
+        dz_layer = z_end - z_prev
+        if dz_layer > 1e-6:
+            n_sub = max(1, int(np.ceil(dz_layer / max_dz)))
+            sub_dz = dz_layer / n_sub
+            for k in range(n_sub):
+                sub_row = row.copy()
+                z_sub_bot = round(z_prev + (k + 1) * sub_dz, 3)
+                sub_row["Layer Thickness (m)"] = round(sub_dz, 3)
+                sub_row["Bottom Depth (m)"] = z_sub_bot
+                rows.append(sub_row)
+            z_prev = z_end
+        if z_bot >= L_pile - 1e-6:
             break
-        row["Layer Thickness (m)"] = round(z_bot - z_prev, 3)
-        rows.append(row)
-        z_prev = z_bot
 
     if len(rows) > 0 and z_prev < L_pile - 1e-6:
-        ext_row = rows[-1].copy()
-        ext_row["Layer Thickness (m)"] = round(L_pile - z_prev, 3)
-        ext_row["Bottom Depth (m)"] = round(L_pile, 3)
-        rows.append(ext_row)
+        ext_dz = L_pile - z_prev
+        n_sub = max(1, int(np.ceil(ext_dz / max_dz)))
+        sub_dz = ext_dz / n_sub
+        base_row = rows[-1].copy()
+        for k in range(n_sub):
+            sub_row = base_row.copy()
+            sub_row["Layer Thickness (m)"] = round(sub_dz, 3)
+            sub_row["Bottom Depth (m)"] = round(z_prev + (k + 1) * sub_dz, 3)
+            rows.append(sub_row)
 
     return pd.DataFrame(rows).reset_index(drop=True)
-
 
 def run_pile_model_partial_load(layers_df, E, D, target_P0):
     A = np.pi * (D ** 2) / 4.0
