@@ -34,7 +34,7 @@ pages = {
         st.Page("hollow_compression_pile.py", title="3. Hollow Pile - Compression"),
         st.Page("hollow_tension_pile.py", title="4. Hollow Pile - Tension & Plug"),
         st.Page("hollow_constricted_compression.py", title="5. Hollow Pile - Partial Constriction"),
-        st.Page("hollow_mid_plug_compression.py", title="6. Hollow Pile - Mid-Depth Plug & Clay Intrusion"),
+        st.Page("hollow_mid_plug_compression.py", title="6. Hollow Pile - Mid-Depth Plug & Soft Soil Intrusion"),
     ],
     "Special Soil Conditions": [
         st.Page("swelling_clay_pile.py", title="7. Pile in Swelling Clays"),
@@ -43,13 +43,10 @@ pages = {
         st.Page("barrette_compression.py", title="8. Barrette / Slurry Wall - Compression"),
         st.Page("barrette_tension.py", title="9. Barrette / Slurry Wall - Tension / Uplift"),
     ],
-        "Design Optimization & Comparison": [
+    "Design Optimization & Comparison": [
         st.Page("alternatives_sensitivity.py", title="10. Alternatives & Sensitivity Sweep"),
     ],
-
 }
 
 pg = st.navigation(pages, position="sidebar")
 pg.run()
-
-   
