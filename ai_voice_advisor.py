@@ -171,8 +171,17 @@ def parse_engineering_prompt(prompt_text):
     elif any(k in txt for k in ("compression", "bearing", "לחיצה", "דחיסה", "ضغط", "تحمل", "сжатие", "compression", "compresión", "druck")):
         parsed["load_dir"] = "Compression"
 
-    m_ton = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:ton|tons|tonne|טון|طن|тонн|т|toneladas)", txt)
-    m_kn = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:kn|קילוניוטון|كيلونيوتن|кн)", txt)
+        heb_nums = {
+        "מאה": "100", "מאתיים": "200", "שלוש מאות": "300", "ארבע מאות": "400",
+        "חמש מאות": "500", "שש מאות": "600", "שבע מאות": "700", "שמונה מאות": "800",
+        "תשע מאות": "900", "אלף": "1000", "אלפיים": "2000", "שלושת אלפים": "3000",
+        "ארבעת אלפים": "4000", "חמשת אלפים": "5000", "עשרת אלפים": "10000",
+    }
+    txt_norm = txt
+    for word_n, dig_n in sorted(heb_nums.items(), key=lambda x: -len(x[0])):
+        txt_norm = txt_norm.replace(word_n, dig_n)
+    m_ton = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:ton|tons|tonne|טונות|טון|طن|тонн|т|toneladas)", txt_norm)
+    m_kn = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:kn|קילו\s*ניוטון|קילוניוטון|كيلونيوتن|кн)", txt_norm)
     if m_ton:
         parsed["req_load_kn"] = float(m_ton.group(1).replace(",", "")) * 10.0
     elif m_kn:
@@ -305,6 +314,11 @@ with p3:
 with p4:
     def_w = parsed_req["max_w_mm"] if parsed_req["max_w_mm"] is not None else 20.0
     max_w_mm = st.number_input("4. Max Allowable Disp w_max (mm):", min_value=1.0, max_value=150.0, value=float(def_w), step=1.0)
+    lim1, lim2 = st.columns(2)
+with lim1:
+    max_d_m = st.number_input("Max Allowable Diameter / Width D_max (m) [Segregation Limit]:", min_value=min_d_m, max_value=4.0, value=max(1.50, float(min_d_m)), step=0.05)
+with lim2:
+    max_l_m = st.number_input("Max Allowable Length / Depth L_max (m) [Rig Limit]:", min_value=min_l_m, max_value=100.0, value=max(35.0, float(min_l_m)), step=1.0)
 
 B_barrette_len = 2.0
 t_hollow_mm = 20.0
@@ -360,8 +374,8 @@ st.subheader("3. Run AI Physical Optimization & Compare Optimal Alternatives")
 
 if st.button("Find Optimal Foundation Design (Based on 5 Inputs)", type="primary"):
     with st.spinner("Scanning geometries with pure geomechanical physics..."):
-        d_cands = np.round(np.arange(min_d_m, min(min_d_m + 1.45, 3.55), 0.10), 2)
-        l_cands = np.round(np.arange(min_l_m, min(min_l_m + 22.0, 62.0), 2.0), 1)
+        d_cands = np.round(np.arange(min_d_m, max_d_m + 0.001, 0.10), 2)
+        l_cands = np.round(np.arange(min_l_m, max_l_m + 0.001, 2.0), 1)
         dim_col_name = "Width B (m)" if elem_type == "Barrette / Slurry Wall" else "Diameter D (m)"
         valid_designs = []
         for d_val in d_cands:
