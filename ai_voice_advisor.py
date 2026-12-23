@@ -171,7 +171,7 @@ def parse_engineering_prompt(prompt_text):
     elif any(k in txt for k in ("compression", "bearing", "לחיצה", "דחיסה", "ضغط", "تحمل", "сжатие", "compression", "compresión", "druck")):
         parsed["load_dir"] = "Compression"
 
-        heb_nums = {
+    heb_nums = {
         "מאה": "100", "מאתיים": "200", "שלוש מאות": "300", "ארבע מאות": "400",
         "חמש מאות": "500", "שש מאות": "600", "שבע מאות": "700", "שמונה מאות": "800",
         "תשע מאות": "900", "אלף": "1000", "אלפיים": "2000", "שלושת אלפים": "3000",
@@ -186,6 +186,7 @@ def parse_engineering_prompt(prompt_text):
         parsed["req_load_kn"] = float(m_ton.group(1).replace(",", "")) * 10.0
     elif m_kn:
         parsed["req_load_kn"] = float(m_kn.group(1).replace(",", ""))
+
 
     m_cm = re.search(r"(?:diameter|dia|קוטר|עובי|רוחב|قطر|عرض|диаметр|ширина|diamètre|largeur|diámetro|ancho|durchmesser|breite|d)?\s*(\d+(?:[.,]\d+)?)\s*(?:cm|ס\"מ|סמ|سم|см)", txt)
     m_dm = re.search(r"(?:diameter|dia|קוטר|עובי|רוחב|قطر|عرض|диаметр|ширина|diamètre|largeur|diámetro|ancho|durchmesser|breite)\s*(?:מינימלי|של|min|minimum|أدنى|мин|mínimo)?\s*(\d+(?:[.,]\d+)?)\s*(?:m|מטר|מ'|متر|م|м|métre|metro|meter)", txt)
