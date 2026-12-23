@@ -212,6 +212,19 @@ with row4_c1:
         unsafe_allow_html=True,
     )
 
+with row4_c2:
+    st.markdown(
+        """
+        <div class="module-card">
+            <div class="module-title">11. AI Voice &amp; Design Advisor</div>
+            <div class="module-desc">
+                Multi-language voice and text foundation advisor evaluating element type, material (Concrete, Steel, Wood, HDPE Plastic), loading direction, and the 5 core design constraints to identify the most volume-efficient geometry.
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
 st.markdown("---")
 
 st.markdown(
