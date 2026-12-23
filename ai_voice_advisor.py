@@ -144,65 +144,60 @@ def evaluate_candidate_foundation(
 def parse_engineering_prompt(prompt_text):
     txt = str(prompt_text).lower().strip()
     parsed = {
-        "elem_type": None,
-        "material": None,
-        "load_dir": None,
-        "req_load_kn": None,
-        "min_d_m": None,
-        "min_l_m": None,
-        "max_w_mm": None,
-        "gwt_m": None,
+        "elem_type": None, "material": None, "load_dir": None,
+        "req_load_kn": None, "min_d_m": None, "min_l_m": None,
+        "max_w_mm": None, "gwt_m": None,
     }
-    if any(k in txt for k in ("barrette", "slurry", "בארט", "סלארי", "קיר")):
+    if any(k in txt for k in ("barrette", "slurry", "בארט", "סלארי", "קיר", "حائط", "باريت", "баррет", "стена", "paroi", "pantalla", "schlitzwand")):
         parsed["elem_type"] = "Barrette / Slurry Wall"
-    elif any(k in txt for k in ("hollow", "pipe", "חלול", "צינור")):
+    elif any(k in txt for k in ("hollow", "pipe", "חלול", "צינור", "مجوف", "أنبوب", "полая", "труба", "creux", "hueco", "hohl")):
         parsed["elem_type"] = "Hollow Pile"
-    elif any(k in txt for k in ("solid", "pile", "כלונס", "מלא")):
+    elif any(k in txt for k in ("solid", "pile", "כלונס", "מלא", "خازوق", "ركيزة", "свая", "pieu", "pilote", "pfahl")):
         parsed["elem_type"] = "Solid Pile"
 
-    if any(k in txt for k in ("hdpe", "plastic", "recycled", "פלסטיק", "ממוחזר")):
+    if any(k in txt for k in ("hdpe", "plastic", "recycled", "פלסטיק", "ממוחזר", "بلاستيك", "пластик", "plastique", "plástico", "kunststoff")):
         parsed["material"] = "HDPE Plastic"
-    elif any(k in txt for k in ("wood", "timber", "עץ")):
+    elif any(k in txt for k in ("wood", "timber", "עץ", "خشب", "дерево", "bois", "madera", "holz")):
         parsed["material"] = "Wood"
-    elif any(k in txt for k in ("smooth steel", "פלדה חלקה")):
+    elif any(k in txt for k in ("smooth steel", "פלדה חלקה", "فولاذ أملس", "гладкая сталь", "acier lisse", "acero liso", "glatter stahl")):
         parsed["material"] = "Smooth Steel"
-    elif any(k in txt for k in ("steel", "פלדה")):
+    elif any(k in txt for k in ("steel", "פלדה", "فولاذ", "حديد", "сталь", "acier", "acero", "stahl")):
         parsed["material"] = "Rough Steel"
-    elif any(k in txt for k in ("concrete", "בטון")):
+    elif any(k in txt for k in ("concrete", "בטון", "خرسانة", "باطون", "бетон", "béton", "hormigón", "beton")):
         parsed["material"] = "Concrete"
 
-    if any(k in txt for k in ("tension", "uplift", "pullout", "מתיחה", "שליפה", "עקירה")):
+    if any(k in txt for k in ("tension", "uplift", "pullout", "מתיחה", "שליפה", "עקירה", "شد", "سحب", "растяжение", "выдергивание", "traction", "tracción", "zug")):
         parsed["load_dir"] = "Tension / Uplift"
-    elif any(k in txt for k in ("compression", "bearing", "לחיצה", "דחיסה")):
+    elif any(k in txt for k in ("compression", "bearing", "לחיצה", "דחיסה", "ضغط", "تحمل", "сжатие", "compression", "compresión", "druck")):
         parsed["load_dir"] = "Compression"
 
-    m_ton = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:ton|tons|tonne|טון)", txt)
-    m_kn = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:kn|קילוניוטון)", txt)
+    m_ton = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:ton|tons|tonne|טון|طن|тонн|т|toneladas)", txt)
+    m_kn = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:kn|קילוניוטון|كيلونيوتن|кн)", txt)
     if m_ton:
         parsed["req_load_kn"] = float(m_ton.group(1).replace(",", "")) * 10.0
     elif m_kn:
         parsed["req_load_kn"] = float(m_kn.group(1).replace(",", ""))
 
-    m_cm = re.search(r"(?:diameter|dia|קוטר|עובי|רוחב|d)?\s*(\d+(?:[.,]\d+)?)\s*(?:cm|ס\"מ|סמ)", txt)
-    m_dm = re.search(r"(?:diameter|dia|קוטר|עובי|רוחב)\s*(?:מינימלי|של|min|minimum)?\s*(\d+(?:[.,]\d+)?)\s*(?:m|מטר|מ')", txt)
+    m_cm = re.search(r"(?:diameter|dia|קוטר|עובי|רוחב|قطر|عرض|диаметр|ширина|diamètre|largeur|diámetro|ancho|durchmesser|breite|d)?\s*(\d+(?:[.,]\d+)?)\s*(?:cm|ס\"מ|סמ|سم|см)", txt)
+    m_dm = re.search(r"(?:diameter|dia|קוטר|עובי|רוחב|قطر|عرض|диаметр|ширина|diamètre|largeur|diámetro|ancho|durchmesser|breite)\s*(?:מינימלי|של|min|minimum|أدنى|мин|mínimo)?\s*(\d+(?:[.,]\d+)?)\s*(?:m|מטר|מ'|متر|م|м|métre|metro|meter)", txt)
     if m_cm:
         parsed["min_d_m"] = float(m_cm.group(1).replace(",", "")) / 100.0
     elif m_dm:
         parsed["min_d_m"] = float(m_dm.group(1).replace(",", ""))
 
-    m_len = re.search(r"(?:length|depth|אורך|עומק|l)\s*(?:מינימלי|של|min|minimum)?\s*(\d+(?:[.,]\d+)?)\s*(?:m|מטר|מ')", txt)
+    m_len = re.search(r"(?:length|depth|אורך|עומק|طول|عمق|длина|глубина|longueur|profondeur|longitud|profundidad|länge|tiefe|l)\s*(?:מינימלי|של|min|minimum|أدنى|мин|mínimo)?\s*(\d+(?:[.,]\d+)?)\s*(?:m|מטר|מ'|متر|م|м|métre|metro|meter)", txt)
     if m_len:
         parsed["min_l_m"] = float(m_len.group(1).replace(",", ""))
 
-    m_w = re.search(r"(?:settlement|displacement|uplift|heave|שקיעה|תזוזה|התרוממות|w)\s*(?:מקסימלית|מרבית|עד|max|maximum)?\s*(\d+(?:[.,]\d+)?)\s*(?:mm|מ\"מ|ממ)", txt)
+    m_w = re.search(r"(?:settlement|displacement|uplift|heave|שקיעה|תזוזה|התרוממות|هبوط|إزاحة|осадка|перемещение|tassement|déplacement|asentamiento|setzumg|setzung|w)\s*(?:מקסימלית|מרבית|עד|max|maximum|أقصى|макс|máximo)?\s*(\d+(?:[.,]\d+)?)\s*(?:mm|מ\"מ|ממ|مم|мм)", txt)
     if m_w:
         parsed["max_w_mm"] = float(m_w.group(1).replace(",", ""))
 
-    m_gwt = re.search(r"(?:water|groundwater|gwt|מי תהום|מפלס)\s*(?:בעומק|ב|at)?\s*(\d+(?:[.,]\d+)?)\s*(?:m|מטר|מ')", txt)
+    m_gwt = re.search(r"(?:water|groundwater|gwt|מי תהום|מפלס|مياه|منسوب|вода|уровень|eau|nappe|agua|wasser)\s*(?:בעומק|ב|at|على|на|à|en|bei)?\s*(\d+(?:[.,]\d+)?)\s*(?:m|מטר|מ'|متر|م|м|métre|metro|meter)", txt)
     if m_gwt:
         parsed["gwt_m"] = float(m_gwt.group(1).replace(",", ""))
-
     return parsed
+
 
 
 st.subheader("1. Speak or Type Your Design Request (Any Language)")
