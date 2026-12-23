@@ -215,17 +215,43 @@ st.caption(
 col_v1, col_v2 = st.columns([1.0, 2.0])
 with col_v1:
     audio_val = st.audio_input("Record Voice Request (Click Mic to Speak)")
+    voice_lang = st.selectbox(
+        "Voice Language:",
+        (
+            "he-IL (Hebrew)",
+            "en-US (English)",
+            "ar-SA (Arabic)",
+            "ru-RU (Russian)",
+            "fr-FR (French)",
+            "es-ES (Spanish)",
+            "de-DE (German)",
+        ),
+    )
     if audio_val is not None:
-        st.info("Voice clip captured. Use your device speech-to-text or confirm parameters in the box on the right.")
+        audio_bytes = audio_val.getvalue()
+        if st.session_state.get("last_audio_hash") != hash(audio_bytes):
+            st.session_state["last_audio_hash"] = hash(audio_bytes)
+            try:
+                import speech_recognition as sr
+                rec = sr.Recognizer()
+                with sr.AudioFile(io.BytesIO(audio_bytes)) as src:
+                    aud_data = rec.record(src)
+                lang_code = voice_lang.split(" ")[0]
+                transcribed = rec.recognize_google(aud_data, language=lang_code)
+                st.session_state["ai_prompt_text"] = transcribed
+                st.rerun()
+            except Exception:
+                st.warning("Add 'SpeechRecognition' to requirements.txt for cloud voice transcription, or use your keyboard mic.")
 
 with col_v2:
     user_prompt = st.text_area(
-        "Design Prompt (Dictate via Keyboard Mic or Type in Hebrew / English / Any Language):",
+        "Design Prompt (Dictate via Mic or Type in Any Language):",
         value=st.session_state.get("ai_prompt_text", ""),
-        height=95,
+        height=115,
         placeholder="Example: כלונס בטון מלא בלחיצה, קוטר מינימלי 60 ס\"מ, אורך מינימלי 10 מטר, תסבולת 1500 טון, שקיעה מקסימלית 20 מ\"מ",
     )
     st.session_state["ai_prompt_text"] = user_prompt
+
 
 parsed_req = parse_engineering_prompt(user_prompt)
 
@@ -341,6 +367,7 @@ if st.button("Find Optimal Foundation Design (Based on 5 Inputs)", type="primary
     with st.spinner("Scanning geometries with pure geomechanical physics..."):
         d_cands = np.round(np.arange(min_d_m, min(min_d_m + 1.45, 3.55), 0.10), 2)
         l_cands = np.round(np.arange(min_l_m, min(min_l_m + 22.0, 62.0), 2.0), 1)
+        dim_col_name = "Width B (m)" if elem_type == "Barrette / Slurry Wall" else "Diameter D (m)"
         valid_designs = []
         for d_val in d_cands:
             for l_val in l_cands:
@@ -359,7 +386,7 @@ if st.button("Find Optimal Foundation Design (Based on 5 Inputs)", type="primary
                             "Element": elem_type,
                             "Material": mat_name,
                             "Mode": load_dir,
-                            "D / B (m)": float(d_val),
+                            dim_col_name: float(d_val),
                             "Length L (m)": float(l_val),
                             "Material Volume (m³)": vol_m3,
                             "Ultimate Capacity (kN)": round(p_ult, 1),
@@ -368,9 +395,12 @@ if st.button("Find Optimal Foundation Design (Based on 5 Inputs)", type="primary
                             "w_curve": w_c,
                         })
         st.session_state["ai_opt_results"] = valid_designs
+        st.session_state["ai_dim_col"] = dim_col_name
 
 if "ai_opt_results" in st.session_state:
     res_list = st.session_state["ai_opt_results"]
+    dim_col = st.session_state.get("ai_dim_col", "Diameter D (m)")
+    dim_short = "B" if "Width" in dim_col else "D"
     if len(res_list) == 0:
         st.error("No geometry within the search range satisfied both capacity and max displacement. Try increasing D_min, L_min, or w_max.")
     else:
@@ -378,7 +408,7 @@ if "ai_opt_results" in st.session_state:
         best = res_sorted[0]
         st.success(
             f"**Recommended Optimal Solution:** {best['Element']} ({best['Material']}, {best['Mode']}) | "
-            f"D/B = **{best['D / B (m)']} m**, L = **{best['Length L (m)']} m** | "
+            f"{dim_short} = **{best[dim_col]} m**, L = **{best['Length L (m)']} m** | "
             f"Capacity = **{best['Ultimate Capacity (kN)']:,.1f} kN** | "
             f"Disp = **{best['Disp @ Req Load (mm)']} mm** (≤ {max_w_mm} mm) | Volume = **{best['Material Volume (m³)']} m³**"
         )
@@ -387,8 +417,9 @@ if "ai_opt_results" in st.session_state:
 
         fig, ax = plt.subplots(figsize=(9.5, 4.6))
         for idx_r, item in enumerate(res_sorted[:3]):
-            lbl = f"Option {idx_r+1}: D={item['D / B (m)']}m, L={item['Length L (m)']}m (Vol={item['Material Volume (m³)']}m³)"
+            lbl = f"Option {idx_r+1}: {dim_short}={item[dim_col]}m, L={item['Length L (m)']}m (Vol={item['Material Volume (m³)']}m³)"
             ax.plot(item["w_curve"], item["p_curve"], linewidth=2.2, label=lbl)
+
         ax.axhline(req_load_kn, color="red", linestyle="--", label=f"Required Load = {req_load_kn:,.0f} kN")
         ax.axvline(max_w_mm, color="green", linestyle=":", label=f"Max Allowable Disp = {max_w_mm:.1f} mm")
         ax.set_xlabel("Head Displacement w0 (mm)", fontweight="bold")
