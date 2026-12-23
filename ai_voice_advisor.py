@@ -293,8 +293,6 @@ elif elem_type == "Hollow Pile":
     t_hollow_mm = st.number_input("Hollow Pile Wall Thickness t_wall (mm):", min_value=4.0, max_value=250.0, value=20.0, step=2.0)
 
 st.markdown("#### 5. Site Soil Profile & Groundwater Table (Upload Saved Project or Use Default Profile)")
-render_shared_soil_toolbar("ai_layers_df", mat_name, project_prefix="ai")
-
 g1, g2, g3 = st.columns([1.4, 1.4, 1.0])
 with g1:
     soil_preset = st.selectbox(
@@ -318,6 +316,9 @@ preset_key = f"{mat_name}_{soil_preset}"
 if "ai_layers_df" not in st.session_state or st.session_state.get("ai_preset_key") != preset_key:
     st.session_state["ai_layers_df"] = build_layered_profile_df(soil_preset, mat_name)
     st.session_state["ai_preset_key"] = preset_key
+
+render_shared_soil_toolbar("ai_layers_df", mat_name, project_prefix="ai")
+
 
 edited_soil_df = st.data_editor(st.session_state["ai_layers_df"], num_rows="dynamic", use_container_width=True, hide_index=True)
 st.session_state["ai_layers_df"] = edited_soil_df
