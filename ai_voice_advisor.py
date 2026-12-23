@@ -319,6 +319,11 @@ with p4:
     raw_w = float(parsed_req["max_w_mm"]) if parsed_req["max_w_mm"] is not None else 20.0
     def_w = min(max(raw_w, 1.0), 150.0)
     max_w_mm = st.number_input("4. Max Allowable Disp w_max (mm):", min_value=1.0, max_value=150.0, value=def_w, step=1.0)
+    lim1, lim2 = st.columns(2)
+with lim1:
+    max_d_m = st.number_input("Max Diameter / Width D_max (m) — Segregation Limit:", min_value=min_d_m, max_value=4.0, value=max(1.50, float(min_d_m)), step=0.05)
+with lim2:
+    max_l_m = st.number_input("Max Length / Depth L_max (m) — Drilling Rig Limit:", min_value=min_l_m, max_value=100.0, value=max(35.0, float(min_l_m)), step=1.0)
 
 B_barrette_len = 2.0
 t_hollow_mm = 20.0
