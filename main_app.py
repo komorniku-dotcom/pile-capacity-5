@@ -10,7 +10,7 @@ st.set_page_config = lambda *args, **kwargs: None
 
 st.sidebar.markdown(
     """
-    <div style="text-align:center; padding: 6px 0 10px 0; border-bottom: 1px solid #d5d8dc; margin-bottom: 10px;">
+    <div style="text-align:center; padding: 6px 0 px 0; border-bottom: 1px solid #d5d8dc; margin-bottom: px;">
         <div style="font-family:'Times New Roman', serif; font-size:20px; font-weight:bold; color:#2e86c1;">
             Prof. Uri Komornik
         </div>
@@ -43,9 +43,11 @@ pages = {
         st.Page("barrette_compression.py", title="8. Barrette / Slurry Wall - Compression"),
         st.Page("barrette_tension.py", title="9. Barrette / Slurry Wall - Tension / Uplift"),
     ],
-    "Design Optimization & Comparison": [
+       "Design Optimization & Comparison": [
         st.Page("alternatives_sensitivity.py", title="10. Alternatives & Sensitivity Sweep"),
+        st.Page("ai_voice_advisor.py", title="11. AI Voice & Design Advisor"),
     ],
+
 }
 
 pg = st.navigation(pages, position="sidebar")
