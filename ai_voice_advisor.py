@@ -304,22 +304,21 @@ with c3:
 
 p1, p2, p3, p4 = st.columns(4)
 with p1:
-    def_p = parsed_req["req_load_kn"] if parsed_req["req_load_kn"] is not None else 2500.0
-    req_load_kn = st.number_input("1. Required Capacity P_req (kN):", min_value=50.0, max_value=100000.0, value=float(def_p), step=100.0)
+    raw_p = float(parsed_req["req_load_kn"]) if parsed_req["req_load_kn"] is not None else 2500.0
+    def_p = min(max(raw_p, 50.0), 100000.0)
+    req_load_kn = st.number_input("1. Required Capacity P_req (kN):", min_value=50.0, max_value=100000.0, value=def_p, step=100.0)
 with p2:
-    def_d = parsed_req["min_d_m"] if parsed_req["min_d_m"] is not None else 0.60
-    min_d_m = st.number_input("2. Minimum Diameter / Width D_min (m):", min_value=0.20, max_value=5.0, value=float(def_d), step=0.05)
+    raw_d = float(parsed_req["min_d_m"]) if parsed_req["min_d_m"] is not None else 0.60
+    def_d = min(max(raw_d, 0.20), 5.0)
+    min_d_m = st.number_input("2. Minimum Diameter / Width D_min (m):", min_value=0.20, max_value=5.0, value=def_d, step=0.05)
 with p3:
-    def_l = parsed_req["min_l_m"] if parsed_req["min_l_m"] is not None else 10.0
-    min_l_m = st.number_input("3. Minimum Length / Depth L_min (m):", min_value=2.0, max_value=80.0, value=float(def_l), step=1.0)
+    raw_l = float(parsed_req["min_l_m"]) if parsed_req["min_l_m"] is not None else 10.0
+    def_l = min(max(raw_l, 2.0), 80.0)
+    min_l_m = st.number_input("3. Minimum Length / Depth L_min (m):", min_value=2.0, max_value=80.0, value=def_l, step=1.0)
 with p4:
-    def_w = parsed_req["max_w_mm"] if parsed_req["max_w_mm"] is not None else 20.0
-    max_w_mm = st.number_input("4. Max Allowable Disp w_max (mm):", min_value=1.0, max_value=150.0, value=float(def_w), step=1.0)
-lim1, lim2 = st.columns(2)
-with lim1:
-    max_d_m = st.number_input("Max Diameter / Width D_max (m) — Segregation Limit:", min_value=min_d_m, max_value=4.0, value=max(1.50, float(min_d_m)), step=0.05)
-with lim2:
-    max_l_m = st.number_input("Max Length / Depth L_max (m) — Drilling Rig Limit:", min_value=min_l_m, max_value=100.0, value=max(35.0, float(min_l_m)), step=1.0)
+    raw_w = float(parsed_req["max_w_mm"]) if parsed_req["max_w_mm"] is not None else 20.0
+    def_w = min(max(raw_w, 1.0), 150.0)
+    max_w_mm = st.number_input("4. Max Allowable Disp w_max (mm):", min_value=1.0, max_value=150.0, value=def_w, step=1.0)
 
 B_barrette_len = 2.0
 t_hollow_mm = 20.0
