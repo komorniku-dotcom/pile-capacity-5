@@ -179,10 +179,11 @@ def parse_engineering_prompt(prompt_text, is_us_mode=False):
     txt_raw = str(prompt_text).lower().strip()
     parsed = {
         "elem_type": None, "material": None, "load_dir": None,
-        "req_load_kn": None, "min_d_m": None, "max_d_m": None,
-        "min_l_m": None, "max_l_m": None, "max_w_mm": None,
-        "gwt_m": None, "detected_us_units": False,
+        "soil_preset": None, "req_load_kn": None, "min_d_m": None,
+        "max_d_m": None, "min_l_m": None, "max_l_m": None,
+        "max_w_mm": None, "gwt_m": None, "detected_us_units": False,
     }
+
     if not txt_raw:
         return parsed
 
@@ -203,7 +204,7 @@ def parse_engineering_prompt(prompt_text, is_us_mode=False):
     )):
         parsed["elem_type"] = "Hollow Pile"
     elif any(k in txt for k in (
-        "solid", "pile", "כלונס", "מלא", "خازوق", "ركيزة", "عمود", "وتد",
+        "solid", "pile", "כלונס", "תלונה", "מלא", "خازوق", "ركيزة", "عمود", "وتد",
         "свая", "pieu", "pilote", "pfahl"
     )):
         parsed["elem_type"] = "Solid Pile"
@@ -323,12 +324,37 @@ def parse_engineering_prompt(prompt_text, is_us_mode=False):
         else:
             parsed["max_w_mm"] = w_val
 
-    gwt_kw = r"(?:water|groundwater|gwt|מי תהום|מפלס|مياه|منسوب|вода|уровень|eau|nappe|agua|wasser)"
-    m_gwt = re.search(rf"{gwt_kw}[^\d\n]{{0,25}}(\d+(?:[.,]\d+)?)\s*({long_units})", txt)
+        else:
+            parsed["max_w_mm"] = w_val
+
+    # 8. Groundwater Depth (allows filler words like "הם בעומק של")
+    gwt_kw = r"(?:water|groundwater|gwt|מי\s*תהום|מפלס|مياه|منسوب|вода|уровень|eau|nappe|agua|wasser)"
+    m_gwt = re.search(rf"{gwt_kw}[^\d\n]{{0,45}}(\d+(?:[.,]\d+)?)\s*({long_units})", txt)
     if m_gwt:
         parsed["gwt_m"] = _to_meters(m_gwt.group(1), m_gwt.group(2))
 
+    # 9. Soil Profile Detection (7 languages)
+    if any(k in txt for k in ("dense sand", "חול צפוף", "رمل كثيف", "плотный песок", "sable dense", "arena densa", "dichter sand")):
+        parsed["soil_preset"] = "Dense Sand"
+    elif any(k in txt for k in ("loose sand", "חול רופף", "رمل مفكك", "рыхлый песок", "sable lâche", "arena suelta", "lockerer sand")):
+        parsed["soil_preset"] = "Loose Sand"
+    elif any(k in txt for k in ("hard limestone", "dolomite", "גיר קשה", "דולומיט", "حجر جيري صلب", "известняк")):
+        parsed["soil_preset"] = "Hard Limestone / Dolomite"
+    elif any(k in txt for k in ("soft limestone", "גיר רך", "حجر جيري طري")):
+        parsed["soil_preset"] = "Soft Limestone"
+    elif any(k in txt for k in ("chalk", "קירטון", "طباشير", "мел", "craie", "creta", "kreide")):
+        parsed["soil_preset"] = "Chalk"
+    elif any(k in txt for k in ("marl", "חוואר", "مارل", "мергель", "marne", "marga", "mergel")):
+        parsed["soil_preset"] = "Marl"
+    elif any(k in txt for k in ("silt", "טין", "סילט", "طمي", "супесь", "limon", "limo", "schluff")):
+        parsed["soil_preset"] = "Silt"
+    elif any(k in txt for k in ("clay", "חרסית", "طين", "глина", "argile", "arcilla", "tonboden")):
+        parsed["soil_preset"] = "Clay"
+    elif any(k in txt for k in ("rock", "סלע", "صخر", "скала", "roche", "roca", "fels")):
+        parsed["soil_preset"] = "Soil Over Rock Socket (Clay, Marl, Chalk, Limestone)"
+
     return parsed
+
 st.subheader("1. Speak or Type Your Design Request (Any Language)")
 st.caption(
     "Click the microphone to speak (Hebrew, English, Arabic, Russian, French, Spanish, German) or type your requirements below. "
@@ -392,6 +418,12 @@ if st.session_state.get("last_synced_sig") != sync_sig:
     if parsed_req["material"]:
         st.session_state["w_mat_name"] = parsed_req["material"]
     if parsed_req["load_dir"]:
+        st.session_state["w_load_dir"] = parsed_req["load_dir"]
+    if parsed_req["soil_preset"]:
+        st.session_state["w_soil_preset"] = parsed_req["soil_preset"]
+    if parsed_req["gwt_m"] is not None:
+        st.session_state["w_pm_mode"] = "Total Pressure P0_total (kPa) — Deduct Groundwater u0"
+
         st.session_state["w_load_dir"] = parsed_req["load_dir"]
 
     p_kn = parsed_req["req_load_kn"] if parsed_req["req_load_kn"] is not None else 2500.0
