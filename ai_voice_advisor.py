@@ -552,12 +552,15 @@ with g1:
             "Soil Over Rock Socket (Clay, Marl, Chalk, Limestone)",
             "Dense Sand", "Loose Sand", "Clay", "Marl", "Silt", "Chalk", "Soft Limestone", "Hard Limestone / Dolomite",
         ),
+        key="w_soil_preset",
     )
 with g2:
     pm_mode = st.radio(
         "Pressuremeter Input Mode:",
         ("Effective Stress σ'h (kPa) — GWT Already Deducted", "Total Pressure P0_total (kPa) — Deduct Groundwater u0"),
+        key="w_pm_mode",
     )
+
 with g3:
     if is_us:
         ui_gwt = st.number_input("Groundwater z_GWT (ft):", min_value=0.0, max_value=600.0, step=1.0, key="w_gwt")
