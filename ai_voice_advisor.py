@@ -324,9 +324,7 @@ def parse_engineering_prompt(prompt_text, is_us_mode=False):
         else:
             parsed["max_w_mm"] = w_val
 
-        else:
-            parsed["max_w_mm"] = w_val
-
+     
     # 8. Groundwater Depth (allows filler words like "הם בעומק של")
     gwt_kw = r"(?:water|groundwater|gwt|מי\s*תהום|מפלס|مياه|منسوب|вода|уровень|eau|nappe|agua|wasser)"
     m_gwt = re.search(rf"{gwt_kw}[^\d\n]{{0,45}}(\d+(?:[.,]\d+)?)\s*({long_units})", txt)
