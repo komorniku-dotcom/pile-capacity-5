@@ -172,6 +172,11 @@ def normalize_multilang_numbers(txt):
     out = txt
     for w_str, d_str in sorted(word_map.items(), key=lambda x: -len(x[0])):
         out = re.sub(rf"(?<!\w){re.escape(w_str)}(?!\w)", d_str, out)
+    half_kw = r"(?:וחצי|and a half|and half|ونصف|ونص|с половиной|et demie?|y medi[oa]|und ein halb)"
+    quarter_kw = r"(?:ורבע|and a quarter|وربع|с четвертью|et quart|y cuarto|und ein viertel)"
+    out = re.sub(rf"(\d+)\s+{half_kw}", r"\1.5", out)
+    out = re.sub(rf"(\d+)\s+{quarter_kw}", r"\1.25", out)
+
     return out
 
 
