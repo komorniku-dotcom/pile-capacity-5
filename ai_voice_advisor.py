@@ -332,7 +332,7 @@ def parse_engineering_prompt(prompt_text, is_us_mode=False):
         parsed["gwt_m"] = _to_meters(m_gwt.group(1), m_gwt.group(2))
 
     # 9. Soil Profile Detection (7 languages)
-    if any(k in txt for k in ("dense sand", "חול צפוף", "رمل كثيف", "плотный песок", "sable dense", "arena densa", "dichter sand")):
+    if any(k in txt for k in ("dense sand", "חול צפוף", "כל צפוף", "رمل كثيف", "плотный песок", "sable dense", "arena densa", "dichter sand")):
         parsed["soil_preset"] = "Dense Sand"
     elif any(k in txt for k in ("loose sand", "חול רופף", "رمل مفكك", "рыхлый песок", "sable lâche", "arena suelta", "lockerer sand")):
         parsed["soil_preset"] = "Loose Sand"
