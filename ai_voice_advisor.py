@@ -329,8 +329,210 @@ def parse_engineering_prompt(prompt_text, is_us_mode=False):
         parsed["gwt_m"] = _to_meters(m_gwt.group(1), m_gwt.group(2))
 
     return parsed
-        gwt_depth_m = st.number_input("Groundwater z_GWT (m):", min_value=0.0, max_value=200.0, step=0.5, key="w_gwt")
+st.subheader("1. Speak or Type Your Design Request (Any Language)")
+st.caption(
+    "Click the microphone to speak (Hebrew, English, Arabic, Russian, French, Spanish, German) or type your requirements below. "
+    "Supports both Metric SI (kN, ton, m, cm, mm) and US Customary Units (kips, ft, in)."
+)
 
+col_v1, col_v2 = st.columns([1.0, 2.0])
+with col_v1:
+    unit_sys = st.radio(
+        "Display & Input Unit System:",
+        ("Metric SI (kN, m, mm) — Default", "US Customary (kips, ft, in)"),
+        key="ai_unit_system",
+    )
+    is_us = "US Customary" in unit_sys
+
+    voice_lang = st.selectbox(
+        "Voice Language:",
+        (
+            "he-IL (Hebrew)",
+            "en-US (English)",
+            "ar-SA (Arabic)",
+            "ru-RU (Russian)",
+            "fr-FR (French)",
+            "es-ES (Spanish)",
+            "de-DE (German)",
+        ),
+    )
+    audio_val = st.audio_input("Record Voice Request (Click Mic to Speak)")
+    if audio_val is not None:
+        audio_bytes = audio_val.getvalue()
+        if st.session_state.get("last_audio_hash") != hash(audio_bytes):
+            st.session_state["last_audio_hash"] = hash(audio_bytes)
+            try:
+                import speech_recognition as sr
+                rec = sr.Recognizer()
+                with sr.AudioFile(io.BytesIO(audio_bytes)) as src:
+                    aud_data = rec.record(src)
+                lang_code = voice_lang.split(" ")[0]
+                transcribed = rec.recognize_google(aud_data, language=lang_code)
+                st.session_state["ai_prompt_text"] = transcribed
+                st.rerun()
+            except Exception:
+                st.warning("Add 'SpeechRecognition' to requirements.txt for cloud voice transcription, or use your keyboard mic.")
+
+with col_v2:
+    user_prompt = st.text_area(
+        "Design Prompt (Dictate via Mic or Type in Any Language):",
+        value=st.session_state.get("ai_prompt_text", ""),
+        height=145,
+        placeholder="Example (Hebrew): כלונס פלדה מלא, עומס 1200 טון, שקיעה מקסימלית 15 מילימטר, קוטר מינימלי 80 סנטימטר, קוטר מקסימלי 1.5 מטר, אורך מינימלי 15 מטר, אורך מקסימלי 55 מטר, מי תהום בעומק 2 מטר\nExample (US): Solid steel pile, 2700 kips, max settlement 0.6 in, min diameter 32 in, max diameter 60 in, min length 50 ft, max length 180 ft, groundwater at 6.5 ft",
+    )
+    st.session_state["ai_prompt_text"] = user_prompt
+
+parsed_req = parse_engineering_prompt(user_prompt, is_us_mode=is_us)
+
+sync_sig = f"{user_prompt}||{unit_sys}"
+if st.session_state.get("last_synced_sig") != sync_sig:
+    st.session_state["last_synced_sig"] = sync_sig
+    if parsed_req["elem_type"]:
+        st.session_state["w_elem_type"] = parsed_req["elem_type"]
+    if parsed_req["material"]:
+        st.session_state["w_mat_name"] = parsed_req["material"]
+    if parsed_req["load_dir"]:
+        st.session_state["w_load_dir"] = parsed_req["load_dir"]
+
+    p_kn = parsed_req["req_load_kn"] if parsed_req["req_load_kn"] is not None else 2500.0
+    d_min_m = parsed_req["min_d_m"] if parsed_req["min_d_m"] is not None else 0.60
+    d_max_m = parsed_req["max_d_m"] if parsed_req["max_d_m"] is not None else max(1.50, d_min_m)
+    l_min_m = parsed_req["min_l_m"] if parsed_req["min_l_m"] is not None else 10.0
+    l_max_m = parsed_req["max_l_m"] if parsed_req["max_l_m"] is not None else max(35.0, l_min_m)
+    w_max_mm = parsed_req["max_w_mm"] if parsed_req["max_w_mm"] is not None else 20.0
+    gwt_m = parsed_req["gwt_m"] if parsed_req["gwt_m"] is not None else 5.0
+
+    if is_us:
+        st.session_state["w_req_load"] = round(p_kn / KN_PER_KIP, 1)
+        st.session_state["w_min_d"] = round(d_min_m / M_PER_IN, 1)
+        st.session_state["w_max_d"] = round(max(d_max_m, d_min_m) / M_PER_IN, 1)
+        st.session_state["w_min_l"] = round(l_min_m / M_PER_FT, 1)
+        st.session_state["w_max_l"] = round(max(l_max_m, l_min_m) / M_PER_FT, 1)
+        st.session_state["w_max_w"] = round(w_max_mm / MM_PER_IN, 2)
+        st.session_state["w_gwt"] = round(gwt_m / M_PER_FT, 1)
+    else:
+        st.session_state["w_req_load"] = round(p_kn, 1)
+        st.session_state["w_min_d"] = round(d_min_m, 2)
+        st.session_state["w_max_d"] = round(max(d_max_m, d_min_m), 2)
+        st.session_state["w_min_l"] = round(l_min_m, 1)
+        st.session_state["w_max_l"] = round(max(l_max_m, l_min_m), 1)
+        st.session_state["w_max_w"] = round(w_max_mm, 1)
+        st.session_state["w_gwt"] = round(gwt_m, 2)
+
+missing_items = []
+if not parsed_req["elem_type"]:
+    missing_items.append("Element Type")
+if not parsed_req["material"]:
+    missing_items.append("Material")
+if parsed_req["req_load_kn"] is None:
+    missing_items.append("Required Capacity")
+if parsed_req["min_d_m"] is None:
+    missing_items.append("Minimum Diameter / Width")
+if parsed_req["min_l_m"] is None:
+    missing_items.append("Minimum Length / Depth")
+if parsed_req["max_w_mm"] is None:
+    missing_items.append("Max Allowable Settlement")
+
+if user_prompt.strip() == "":
+    st.info("Speak or type your design requirements above, or edit the parameters directly below.")
+elif len(missing_items) > 0:
+    st.warning(
+        "**Partial Voice/Text Match — Using Default Values for Unspecified Items:** "
+        + ", ".join(missing_items)
+        + ". All detected values have been automatically updated below."
+    )
+else:
+    st.success("All design parameters, material, geometry bounds, and units were automatically detected and updated below!")
+st.markdown("---")
+st.subheader("2. Confirm or Override the 5 Design Inputs & Element Settings")
+
+c1, c2, c3 = st.columns(3)
+with c1:
+    elem_opts = ("Solid Pile", "Hollow Pile", "Barrette / Slurry Wall")
+    elem_type = st.selectbox("Foundation Element Type:", elem_opts, key="w_elem_type")
+with c2:
+    mat_opts = tuple(MATERIAL_PROPS.keys())
+    mat_name = st.selectbox("Element Material (5 Options):", mat_opts, key="w_mat_name")
+with c3:
+    dir_opts = ("Compression", "Tension / Uplift")
+    load_dir = st.selectbox("Loading Direction:", dir_opts, key="w_load_dir")
+
+p1, p2, p3, p4 = st.columns(4)
+if is_us:
+    with p1:
+        ui_req_load = st.number_input("1. Required Capacity P_req (kips):", min_value=10.0, max_value=25000.0, step=25.0, key="w_req_load")
+    with p2:
+        ui_min_d = st.number_input("2. Minimum Diameter D_min (in):", min_value=8.0, max_value=200.0, step=2.0, key="w_min_d")
+    with p3:
+        ui_min_l = st.number_input("3. Minimum Length L_min (ft):", min_value=5.0, max_value=300.0, step=5.0, key="w_min_l")
+    with p4:
+        ui_max_w = st.number_input("4. Max Allowable Disp w_max (in):", min_value=0.05, max_value=6.0, step=0.05, key="w_max_w")
+
+    lim1, lim2 = st.columns(2)
+    with lim1:
+        ui_max_d = st.number_input("Max Diameter D_max (in) — Segregation Limit:", min_value=float(ui_min_d), max_value=200.0, step=2.0, key="w_max_d")
+    with lim2:
+        ui_max_l = st.number_input("Max Length L_max (ft) — Drilling Rig Limit:", min_value=float(ui_min_l), max_value=350.0, step=5.0, key="w_max_l")
+
+    req_load_kn = float(ui_req_load) * KN_PER_KIP
+    min_d_m = float(ui_min_d) * M_PER_IN
+    max_d_m = float(ui_max_d) * M_PER_IN
+    min_l_m = float(ui_min_l) * M_PER_FT
+    max_l_m = float(ui_max_l) * M_PER_FT
+    max_w_mm = float(ui_max_w) * MM_PER_IN
+else:
+    with p1:
+        req_load_kn = st.number_input("1. Required Capacity P_req (kN):", min_value=50.0, max_value=100000.0, step=100.0, key="w_req_load")
+    with p2:
+        min_d_m = st.number_input("2. Minimum Diameter / Width D_min (m):", min_value=0.20, max_value=5.0, step=0.05, key="w_min_d")
+    with p3:
+        min_l_m = st.number_input("3. Minimum Length / Depth L_min (m):", min_value=2.0, max_value=80.0, step=1.0, key="w_min_l")
+    with p4:
+        max_w_mm = st.number_input("4. Max Allowable Disp w_max (mm):", min_value=1.0, max_value=150.0, step=1.0, key="w_max_w")
+
+    lim1, lim2 = st.columns(2)
+    with lim1:
+        max_d_m = st.number_input("Max Diameter / Width D_max (m) — Segregation Limit:", min_value=float(min_d_m), max_value=4.0, step=0.05, key="w_max_d")
+    with lim2:
+        max_l_m = st.number_input("Max Length / Depth L_max (m) — Drilling Rig Limit:", min_value=float(min_l_m), max_value=100.0, step=1.0, key="w_max_l")
+
+B_barrette_len = 2.0
+t_hollow_mm = 20.0
+if elem_type == "Barrette / Slurry Wall":
+    if is_us:
+        lw_ft = st.number_input("Barrette Plan Length Lw (ft):", min_value=2.0, max_value=50.0, value=8.0, step=0.5)
+        B_barrette_len = lw_ft * M_PER_FT
+    else:
+        B_barrette_len = st.number_input("Barrette Plan Length Lw (m):", min_value=0.5, max_value=15.0, value=2.5, step=0.25)
+elif elem_type == "Hollow Pile":
+    if is_us:
+        tw_in = st.number_input("Hollow Pile Wall Thickness t_wall (in):", min_value=0.15, max_value=10.0, value=0.75, step=0.05)
+        t_hollow_mm = tw_in * MM_PER_IN
+    else:
+        t_hollow_mm = st.number_input("Hollow Pile Wall Thickness t_wall (mm):", min_value=4.0, max_value=250.0, value=20.0, step=2.0)
+
+st.markdown("#### 5. Site Soil Profile & Groundwater Table (Upload Saved Project or Use Default Profile)")
+g1, g2, g3 = st.columns([1.4, 1.4, 1.0])
+with g1:
+    soil_preset = st.selectbox(
+        "Or Select Default Soil Profile:",
+        (
+            "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)",
+            "Soil Over Rock Socket (Clay, Marl, Chalk, Limestone)",
+            "Dense Sand", "Loose Sand", "Clay", "Marl", "Silt", "Chalk", "Soft Limestone", "Hard Limestone / Dolomite",
+        ),
+    )
+with g2:
+    pm_mode = st.radio(
+        "Pressuremeter Input Mode:",
+        ("Effective Stress σ'h (kPa) — GWT Already Deducted", "Total Pressure P0_total (kPa) — Deduct Groundwater u0"),
+    )
+with g3:
+    if is_us:
+        ui_gwt = st.number_input("Groundwater z_GWT (ft):", min_value=0.0, max_value=600.0, step=1.0, key="w_gwt")
+        gwt_depth_m = float(ui_gwt) * M_PER_FT
+    else:
+        gwt_depth_m = st.number_input("Groundwater z_GWT (m):", min_value=0.0, max_value=200.0, step=0.5, key="w_gwt")
 preset_key = f"{mat_name}_{soil_preset}"
 if "ai_layers_df" not in st.session_state or st.session_state.get("ai_preset_key") != preset_key:
     st.session_state["ai_layers_df"] = build_layered_profile_df(soil_preset, mat_name)
