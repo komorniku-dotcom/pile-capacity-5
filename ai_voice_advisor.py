@@ -424,8 +424,7 @@ if st.session_state.get("last_synced_sig") != sync_sig:
     if parsed_req["gwt_m"] is not None:
         st.session_state["w_pm_mode"] = "Total Pressure P0_total (kPa) — Deduct Groundwater u0"
 
-        st.session_state["w_load_dir"] = parsed_req["load_dir"]
-
+   
     p_kn = parsed_req["req_load_kn"] if parsed_req["req_load_kn"] is not None else 2500.0
     d_min_m = parsed_req["min_d_m"] if parsed_req["min_d_m"] is not None else 0.60
     d_max_m = parsed_req["max_d_m"] if parsed_req["max_d_m"] is not None else max(1.50, d_min_m)
