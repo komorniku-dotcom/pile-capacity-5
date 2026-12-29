@@ -39,6 +39,13 @@ st.markdown(
 )
 st.markdown("---")
 
+KN_PER_KIP = 4.4482216
+KN_PER_US_TON = 8.8964432
+M_PER_FT = 0.3048
+M_PER_IN = 0.0254
+MM_PER_IN = 25.4
+FT3_PER_M3 = 35.3146667
+
 
 def calc_shear_stress(w, t_peak, t_res, w_p, w_r):
     if w <= 1e-9 or t_peak <= 0:
@@ -83,6 +90,8 @@ def slice_layers_to_length(raw_layers_df, L_elem, max_dz=1.0):
             sub_row["Bottom Depth (m)"] = round(z_prev + (k + 1) * sub_dz, 3)
             rows.append(sub_row)
     return pd.DataFrame(rows).reset_index(drop=True)
+
+
 def evaluate_candidate_foundation(
     layers_df, elem_type, load_dir, mat_name, D_or_B, L_elem,
     B_barrette=2.0, t_wall_m=0.02, q_ult=4500.0, k_base=200000.0,
@@ -140,217 +149,187 @@ def evaluate_candidate_foundation(
             p_curve.append(p_v)
             w_curve.append(w_v)
     return p_ult, p_curve, w_curve, A_ax
+def normalize_multilang_numbers(txt):
+    word_map = {
+        "עשרת אלפים": "10000", "חמשת אלפים": "5000", "ארבעת אלפים": "4000",
+        "שלושת אלפים": "3000", "אלפיים": "2000", "אלף": "1000",
+        "תשע מאות": "900", "שמונה מאות": "800", "שבע מאות": "700",
+        "שש מאות": "600", "חמש מאות": "500", "ארבע מאות": "400",
+        "שלוש מאות": "300", "מאתיים": "200", "מאה": "100",
+        "חצי": "0.5", "אחד": "1", "אחת": "1", "שני": "2", "שתי": "2", "שניים": "2",
+        "שלוש": "3", "שלושה": "3", "ארבע": "4", "ארבעה": "4", "חמש": "5", "חמישה": "5",
+        "שש": "6", "שישה": "6", "שבע": "7", "שבעה": "7", "שמונה": "8", "תשע": "9",
+        "עשר": "10", "עשרה": "10", "חמש עשרה": "15", "עשרים": "20",
+        "مترين": "2 متر", "ألفين": "2000", "الفين": "2000", "ألف": "1000", "الف": "1000",
+        "خمسمائة": "500", "اربعمائة": "400", "ثلاثمائة": "300", "مائتين": "200", "مئة": "100",
+        "نصف": "0.5", "واحد": "1", "اثنين": "2", "ثلاثة": "3", "أربعة": "4", "خمسة": "5",
+        "ستة": "6", "سبعة": "7", "ثمانية": "8", "تسعة": "9", "عشرة": "10", "عشرين": "20",
+        "half an": "0.5", "half a": "0.5", "one": "1", "two": "2", "three": "3",
+        "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
+        "nine": "9", "ten": "10", "fifteen": "15", "twenty": "20", "thirty": "30",
+        "forty": "40", "fifty": "50", "hundred": "100", "thousand": "1000",
+    }
+    out = txt
+    for w_str, d_str in sorted(word_map.items(), key=lambda x: -len(x[0])):
+        out = re.sub(rf"(?<!\w){re.escape(w_str)}(?!\w)", d_str, out)
+    return out
 
-def parse_engineering_prompt(prompt_text):
-    txt = str(prompt_text).lower().strip()
+
+def parse_engineering_prompt(prompt_text, is_us_mode=False):
+    txt_raw = str(prompt_text).lower().strip()
     parsed = {
         "elem_type": None, "material": None, "load_dir": None,
-        "req_load_kn": None, "min_d_m": None, "min_l_m": None,
-        "max_w_mm": None, "gwt_m": None,
+        "req_load_kn": None, "min_d_m": None, "max_d_m": None,
+        "min_l_m": None, "max_l_m": None, "max_w_mm": None,
+        "gwt_m": None, "detected_us_units": False,
     }
-    if any(k in txt for k in ("barrette", "slurry", "בארט", "סלארי", "קיר", "حائط", "باريت", "баррет", "стена", "paroi", "pantalla", "schlitzwand")):
+    if not txt_raw:
+        return parsed
+
+    txt = normalize_multilang_numbers(txt_raw)
+
+    if re.search(r"\b(?:kip|kips|ft|feet|foot|in|inch|inches|lbs|pounds|short ton|us ton)\b", txt):
+        parsed["detected_us_units"] = True
+        is_us_mode = True
+
+    if any(k in txt for k in (
+        "barrette", "slurry", "בארט", "סלארי", "קיר", "حائط", "باريت",
+        "баррет", "стена", "paroi", "pantalla", "schlitzwand"
+    )):
         parsed["elem_type"] = "Barrette / Slurry Wall"
-    elif any(k in txt for k in ("hollow", "pipe", "חלול", "צינור", "مجوف", "أنبوب", "полая", "труба", "creux", "hueco", "hohl")):
+    elif any(k in txt for k in (
+        "hollow", "pipe", "חלול", "צינור", "مجوف", "أنبوب",
+        "полая", "труба", "creux", "hueco", "hohl"
+    )):
         parsed["elem_type"] = "Hollow Pile"
-    elif any(k in txt for k in ("solid", "pile", "כלונס", "מלא", "خازوق", "ركيزة", "свая", "pieu", "pilote", "pfahl")):
+    elif any(k in txt for k in (
+        "solid", "pile", "כלונס", "מלא", "خازوق", "ركيزة", "عمود", "وتد",
+        "свая", "pieu", "pilote", "pfahl"
+    )):
         parsed["elem_type"] = "Solid Pile"
 
-    if any(k in txt for k in ("hdpe", "plastic", "recycled", "פלסטיק", "ממוחזר", "بلاستيك", "пластик", "plastique", "plástico", "kunststoff")):
+    if any(k in txt for k in (
+        "hdpe", "plastic", "recycled", "פלסטיק", "ממוחזר", "بلاستيك",
+        "пластик", "plastique", "plástico", "kunststoff"
+    )):
         parsed["material"] = "HDPE Plastic"
-    elif any(k in txt for k in ("wood", "timber", "עץ", "خشب", "дерево", "bois", "madera", "holz")):
+    elif any(k in txt for k in (
+        "wood", "timber", "עץ", "خشب", "дерево", "bois", "madera", "holz"
+    )):
         parsed["material"] = "Wood"
-    elif any(k in txt for k in ("smooth steel", "פלדה חלקה", "فولاذ أملس", "гладкая сталь", "acier lisse", "acero liso", "glatter stahl")):
+    elif any(k in txt for k in (
+        "smooth steel", "פלדה חלקה", "ברזל חלק", "فولاذ أملس", "حديد أملس",
+        "гладкая сталь", "acier lisse", "acero liso", "glatter stahl"
+    )):
         parsed["material"] = "Smooth Steel"
-    elif any(k in txt for k in ("steel", "פלדה", "فولاذ", "حديد", "сталь", "acier", "acero", "stahl")):
+    elif any(k in txt for k in (
+        "steel", "iron", "פלדה", "ברזל", "فولاذ", "حديد",
+        "сталь", "acier", "acero", "stahl"
+    )):
         parsed["material"] = "Rough Steel"
-    elif any(k in txt for k in ("concrete", "בטון", "خرسانة", "باطون", "бетон", "béton", "hormigón", "beton")):
+    elif any(k in txt for k in (
+        "concrete", "בטון", "خرسانة", "باطون", "бетон", "béton", "hormigón", "beton"
+    )):
         parsed["material"] = "Concrete"
 
-    if any(k in txt for k in ("tension", "uplift", "pullout", "מתיחה", "שליפה", "עקירה", "شد", "سحب", "растяжение", "выдергивание", "traction", "tracción", "zug")):
+    if any(k in txt for k in (
+        "tension", "uplift", "pullout", "מתיחה", "שליפה", "עקירה",
+        "شد", "سحب", "растяжение", "выдергивание", "traction", "tracción", "zug"
+    )):
         parsed["load_dir"] = "Tension / Uplift"
-    elif any(k in txt for k in ("compression", "bearing", "לחיצה", "דחיסה", "ضغط", "تحمل", "сжатие", "compression", "compresión", "druck")):
+    elif any(k in txt for k in (
+        "compression", "bearing", "לחיצה", "דחיסה", "ضغط", "تحمل",
+        "сжатие", "compression", "compresión", "druck"
+    )):
         parsed["load_dir"] = "Compression"
 
-    heb_nums = {
-        "מאה": "100", "מאתיים": "200", "שלוש מאות": "300", "ארבע מאות": "400",
-        "חמש מאות": "500", "שש מאות": "600", "שבע מאות": "700", "שמונה מאות": "800",
-        "תשע מאות": "900", "אלף": "1000", "אלפיים": "2000", "שלושת אלפים": "3000",
-        "ארבעת אלפים": "4000", "חמשת אלפים": "5000", "עשרת אלפים": "10000",
-    }
-    txt_norm = txt
-    for word_n, dig_n in sorted(heb_nums.items(), key=lambda x: -len(x[0])):
-        txt_norm = txt_norm.replace(word_n, dig_n)
-    m_ton = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:ton|tons|tonne|טונות|טון|طن|тонн|т|toneladas)", txt_norm)
-    m_kn = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:kn|קילו\s*ניוטון|קילוניוטון|كيلونيوتن|кн)", txt_norm)
-    if m_ton:
-        parsed["req_load_kn"] = float(m_ton.group(1).replace(",", "")) * 10.0
+    m_kip = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:kips?|קילופאונד)\b", txt)
+    m_ton = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:short\s*tons?|us\s*tons?|tons?|tonnes?|טונות|טון|طن|тонн|т|toneladas)\b", txt)
+    m_kn = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:kn|kilonewtons?|קילו\s*ניוטון|קילוניוטון|كيلونيوتن|кн)\b", txt)
+    if m_kip:
+        parsed["req_load_kn"] = float(m_kip.group(1).replace(",", "")) * KN_PER_KIP
+    elif m_ton:
+        t_val = float(m_ton.group(1).replace(",", ""))
+        parsed["req_load_kn"] = t_val * (KN_PER_US_TON if is_us_mode else 10.0)
     elif m_kn:
         parsed["req_load_kn"] = float(m_kn.group(1).replace(",", ""))
 
+    if parsed["req_load_kn"] is not None and parsed["load_dir"] is None:
+        parsed["load_dir"] = "Compression"
 
-    m_cm = re.search(r"(?:diameter|dia|קוטר|עובי|רוחב|قطر|عرض|диаметр|ширина|diamètre|largeur|diámetro|ancho|durchmesser|breite|d)?\s*(\d+(?:[.,]\d+)?)\s*(?:cm|ס\"מ|סמ|سم|см)", txt)
-    m_dm = re.search(r"(?:diameter|dia|קוטר|עובי|רוחב|قطر|عرض|диаметр|ширина|diamètre|largeur|diámetro|ancho|durchmesser|breite)\s*(?:מינימלי|של|min|minimum|أدنى|мин|mínimo)?\s*(\d+(?:[.,]\d+)?)\s*(?:m|מטר|מ'|متر|م|м|métre|metro|meter)", txt)
-    if m_cm:
-        parsed["min_d_m"] = float(m_cm.group(1).replace(",", "")) / 100.0
-    elif m_dm:
-        parsed["min_d_m"] = float(m_dm.group(1).replace(",", ""))
+    dia_kw = r"(?:diameter|dia|width|קוטר|עובי|רוחב|قطر|عرض|диаметр|ширина|diamètre|largeur|diámetro|ancho|durchmesser|breite)"
+    min_kw = r"(?:min|minimum|מינימלי|מינימלית|מינימום|أدنى|الحد الأدنى|мин|минимальный|mínimo|mindest)"
+    max_kw = r"(?:max|maximum|מקסימלי|מקסימלית|מקסימום|מרבי|מרבית|أقصى|الحد الأقصى|макс|максимальный|máximo|maximal)"
 
-    m_len = re.search(r"(?:length|depth|אורך|עומק|طول|عمق|длина|глубина|longueur|profondeur|longitud|profundidad|länge|tiefe|l)\s*(?:מינימלי|של|min|minimum|أدنى|мин|mínimo)?\s*(\d+(?:[.,]\d+)?)\s*(?:m|מטר|מ'|متر|م|м|métre|metro|meter)", txt)
-    if m_len:
-        parsed["min_l_m"] = float(m_len.group(1).replace(",", ""))
+    def _to_meters(val_str, unit_str):
+        v = float(val_str.replace(",", ""))
+        u = unit_str.lower()
+        if any(x in u for x in ("cm", 'ס"מ', "סמ", "סנטימטר", "سم", "سنتيمتر", "см", "сантиметр", "centim")):
+            return v / 100.0
+        if any(x in u for x in ("in", "inch", "inches", "אינץ", "بوصة", "إنش", "дюйм", "pouce", "pulgada", "zoll")):
+            return v * M_PER_IN
+        if any(x in u for x in ("ft", "feet", "foot", "רגל", "قدم", "фут", "pied", "pie", "fuß")):
+            return v * M_PER_FT
+        return v
 
-    m_w = re.search(r"(?:settlement|displacement|uplift|heave|שקיעה|תזוזה|התרוממות|هبوط|إزاحة|осадка|перемещение|tassement|déplacement|asentamiento|setzumg|setzung|w)\s*(?:מקסימלית|מרבית|עד|max|maximum|أقصى|макс|máximo)?\s*(\d+(?:[.,]\d+)?)\s*(?:mm|מ\"מ|ממ|مم|мм)", txt)
+    len_units = r'(?:cm|ס"מ|סמ|סנטימטרים|סנטימטר|سم|سنتيمتر|см|сантиметров|centimeters?|centimètres?|centímetros?|centimeter|in|inch|inches|אינץ\'|אינץ|بوصة|إنش|дюймов|pouces?|pulgadas?|zoll|ft|feet|foot|רגל|قدم|футов|pieds?|pies?|fuß|m|מטר|מטרים|מ\'|متر|أمتار|م|м|метров|meters?|mètres?|metros?|meter)'
+    long_units = r'(?:ft|feet|foot|רגל|قدم|футов|pieds?|pies?|fuß|m|מטר|מטרים|מ\'|متر|أمتار|م|м|метров|meters?|mètres?|metros?|meter)'
+
+    m_dmin = re.search(rf"{dia_kw}[^\d\n]{{0,20}}{min_kw}[^\d\n]{{0,12}}(\d+(?:[.,]\d+)?)\s*({len_units})", txt)
+    if not m_dmin:
+        m_dmin = re.search(rf"{min_kw}[^\d\n]{{0,15}}{dia_kw}[^\d\n]{{0,12}}(\d+(?:[.,]\d+)?)\s*({len_units})", txt)
+    if m_dmin:
+        parsed["min_d_m"] = _to_meters(m_dmin.group(1), m_dmin.group(2))
+
+    m_dmax = re.search(rf"{dia_kw}[^\d\n]{{0,20}}{max_kw}[^\d\n]{{0,12}}(\d+(?:[.,]\d+)?)\s*({len_units})", txt)
+    if not m_dmax:
+        m_dmax = re.search(rf"{max_kw}[^\d\n]{{0,15}}{dia_kw}[^\d\n]{{0,12}}(\d+(?:[.,]\d+)?)\s*({len_units})", txt)
+    if m_dmax:
+        parsed["max_d_m"] = _to_meters(m_dmax.group(1), m_dmax.group(2))
+
+    if parsed["min_d_m"] is None:
+        m_dgen = re.search(rf"{dia_kw}[^\d\n]{{0,15}}(\d+(?:[.,]\d+)?)\s*({len_units})", txt)
+        if m_dgen:
+            parsed["min_d_m"] = _to_meters(m_dgen.group(1), m_dgen.group(2))
+
+    len_kw = r"(?:length|depth|אורך|עומק|طول|عمق|длина|глубина|longueur|profondeur|longitud|profundidad|länge|tiefe)"
+    m_lmin = re.search(rf"{len_kw}[^\d\n]{{0,20}}{min_kw}[^\d\n]{{0,12}}(\d+(?:[.,]\d+)?)\s*({long_units})", txt)
+    if not m_lmin:
+        m_lmin = re.search(rf"{min_kw}[^\d\n]{{0,15}}{len_kw}[^\d\n]{{0,12}}(\d+(?:[.,]\d+)?)\s*({long_units})", txt)
+    if m_lmin:
+        parsed["min_l_m"] = _to_meters(m_lmin.group(1), m_lmin.group(2))
+
+    m_lmax = re.search(rf"{len_kw}[^\d\n]{{0,20}}{max_kw}[^\d\n]{{0,12}}(\d+(?:[.,]\d+)?)\s*({long_units})", txt)
+    if not m_lmax:
+        m_lmax = re.search(rf"{max_kw}[^\d\n]{{0,15}}{len_kw}[^\d\n]{{0,12}}(\d+(?:[.,]\d+)?)\s*({long_units})", txt)
+    if m_lmax:
+        parsed["max_l_m"] = _to_meters(m_lmax.group(1), m_lmax.group(2))
+
+    if parsed["min_l_m"] is None:
+        m_lgen = re.search(rf"{len_kw}[^\d\n]{{0,15}}(\d+(?:[.,]\d+)?)\s*({long_units})", txt)
+        if m_lgen:
+            parsed["min_l_m"] = _to_meters(m_lgen.group(1), m_lgen.group(2))
+
+    disp_kw = r"(?:settlement|displacement|uplift|heave|שקיעה|תזוזה|התרוממות|هبوط|إزاحة|осадка|перемещение|tassement|déplacement|asentamiento|setzung)"
+    disp_units = r'(?:mm|מ"מ|ממ|מילימטרים|מילימטר|مم|مليمتر|мм|миллиметров|millimeters?|millimètres?|milímetros?|millimeter|in|inch|inches|אינץ\'|אינץ|بوصة|إنش|дюймов|pouces?|pulgadas?|zoll|cm|ס"מ|סמ|סנטימטר|سم|سنتيمتر)'
+    m_w = re.search(rf"{disp_kw}[^\d\n]{{0,25}}(\d+(?:[.,]\d+)?)\s*({disp_units})", txt)
     if m_w:
-        parsed["max_w_mm"] = float(m_w.group(1).replace(",", ""))
+        w_val = float(m_w.group(1).replace(",", ""))
+        w_u = m_w.group(2).lower()
+        if any(x in w_u for x in ("in", "inch", "inches", "אינץ", "بوصة", "إنش", "дюйм", "pouce", "pulgada", "zoll")):
+            parsed["max_w_mm"] = w_val * MM_PER_IN
+        elif any(x in w_u for x in ("cm", 'ס"מ', "סמ", "סנטימטר", "سم", "سنتيمتر")):
+            parsed["max_w_mm"] = w_val * 10.0
+        else:
+            parsed["max_w_mm"] = w_val
 
-    m_gwt = re.search(r"(?:water|groundwater|gwt|מי תהום|מפלס|مياه|منسوب|вода|уровень|eau|nappe|agua|wasser)\s*(?:בעומק|ב|at|على|на|à|en|bei)?\s*(\d+(?:[.,]\d+)?)\s*(?:m|מטר|מ'|متر|م|м|métre|metro|meter)", txt)
+    gwt_kw = r"(?:water|groundwater|gwt|מי תהום|מפלס|مياه|منسوب|вода|уровень|eau|nappe|agua|wasser)"
+    m_gwt = re.search(rf"{gwt_kw}[^\d\n]{{0,25}}(\d+(?:[.,]\d+)?)\s*({long_units})", txt)
     if m_gwt:
-        parsed["gwt_m"] = float(m_gwt.group(1).replace(",", ""))
+        parsed["gwt_m"] = _to_meters(m_gwt.group(1), m_gwt.group(2))
+
     return parsed
-
-
-
-st.subheader("1. Speak or Type Your Design Request (Any Language)")
-st.caption(
-    "Click the microphone to speak (Hebrew, English, or any language) or type your requirements below: "
-    "Element type, Material (Concrete / Steel / Wood / Recycled Plastic), Compression or Tension, "
-    "Soil/GWT, Required Capacity, Minimum Diameter, Minimum Length, and Max Settlement."
-)
-
-col_v1, col_v2 = st.columns([1.0, 2.0])
-with col_v1:
-    audio_val = st.audio_input("Record Voice Request (Click Mic to Speak)")
-    voice_lang = st.selectbox(
-        "Voice Language:",
-        (
-            "he-IL (Hebrew)",
-            "en-US (English)",
-            "ar-SA (Arabic)",
-            "ru-RU (Russian)",
-            "fr-FR (French)",
-            "es-ES (Spanish)",
-            "de-DE (German)",
-        ),
-    )
-    if audio_val is not None:
-        audio_bytes = audio_val.getvalue()
-        if st.session_state.get("last_audio_hash") != hash(audio_bytes):
-            st.session_state["last_audio_hash"] = hash(audio_bytes)
-            try:
-                import speech_recognition as sr
-                rec = sr.Recognizer()
-                with sr.AudioFile(io.BytesIO(audio_bytes)) as src:
-                    aud_data = rec.record(src)
-                lang_code = voice_lang.split(" ")[0]
-                transcribed = rec.recognize_google(aud_data, language=lang_code)
-                st.session_state["ai_prompt_text"] = transcribed
-                st.rerun()
-            except Exception:
-                st.warning("Add 'SpeechRecognition' to requirements.txt for cloud voice transcription, or use your keyboard mic.")
-
-with col_v2:
-    user_prompt = st.text_area(
-        "Design Prompt (Dictate via Mic or Type in Any Language):",
-        value=st.session_state.get("ai_prompt_text", ""),
-        height=115,
-        placeholder="Example: כלונס בטון מלא בלחיצה, קוטר מינימלי 60 ס\"מ, אורך מינימלי 10 מטר, תסבולת 1500 טון, שקיעה מקסימלית 20 מ\"מ",
-    )
-    st.session_state["ai_prompt_text"] = user_prompt
-
-
-parsed_req = parse_engineering_prompt(user_prompt)
-
-missing_items = []
-if not parsed_req["elem_type"]:
-    missing_items.append("Element Type (Solid Pile / Hollow Pile / Barrette)")
-if not parsed_req["material"]:
-    missing_items.append("Material (Concrete / Steel / Wood / HDPE Plastic)")
-if not parsed_req["load_dir"]:
-    missing_items.append("Loading Direction (Compression / Tension)")
-if parsed_req["req_load_kn"] is None:
-    missing_items.append("Required Capacity / Load (kN or ton)")
-if parsed_req["min_d_m"] is None:
-    missing_items.append("Minimum Diameter / Width D_min (m)")
-if parsed_req["min_l_m"] is None:
-    missing_items.append("Minimum Length / Depth L_min (m)")
-if parsed_req["max_w_mm"] is None:
-    missing_items.append("Maximum Allowable Settlement / Uplift w_max (mm)")
-
-if len(missing_items) > 0:
-    st.warning(
-        "**Missing Operator Inputs Detected:** "
-        + ", ".join(missing_items)
-        + ". Would you like to enter/upload these values below, or proceed with the **Default Values**?"
-    )
-else:
-    st.success("All 5 design parameters + element type, material, and loading mode were detected from your request!")
-
-st.markdown("---")
-st.subheader("2. Confirm or Override the 5 Design Inputs & Element Settings")
-
-c1, c2, c3 = st.columns(3)
-with c1:
-    elem_opts = ("Solid Pile", "Hollow Pile", "Barrette / Slurry Wall")
-    def_el = elem_opts.index(parsed_req["elem_type"]) if parsed_req["elem_type"] in elem_opts else 0
-    elem_type = st.selectbox("Foundation Element Type:", elem_opts, index=def_el)
-with c2:
-    mat_opts = tuple(MATERIAL_PROPS.keys())
-    def_mt = mat_opts.index(parsed_req["material"]) if parsed_req["material"] in mat_opts else 0
-    mat_name = st.selectbox("Element Material (5 Options):", mat_opts, index=def_mt)
-with c3:
-    dir_opts = ("Compression", "Tension / Uplift")
-    def_dr = dir_opts.index(parsed_req["load_dir"]) if parsed_req["load_dir"] in dir_opts else 0
-    load_dir = st.selectbox("Loading Direction:", dir_opts, index=def_dr)
-
-p1, p2, p3, p4 = st.columns(4)
-with p1:
-    raw_p = float(parsed_req["req_load_kn"]) if parsed_req["req_load_kn"] is not None else 2500.0
-    def_p = min(max(raw_p, 50.0), 100000.0)
-    req_load_kn = st.number_input("1. Required Capacity P_req (kN):", min_value=50.0, max_value=100000.0, value=def_p, step=100.0)
-with p2:
-    raw_d = float(parsed_req["min_d_m"]) if parsed_req["min_d_m"] is not None else 0.60
-    def_d = min(max(raw_d, 0.20), 5.0)
-    min_d_m = st.number_input("2. Minimum Diameter / Width D_min (m):", min_value=0.20, max_value=5.0, value=def_d, step=0.05)
-with p3:
-    raw_l = float(parsed_req["min_l_m"]) if parsed_req["min_l_m"] is not None else 10.0
-    def_l = min(max(raw_l, 2.0), 80.0)
-    min_l_m = st.number_input("3. Minimum Length / Depth L_min (m):", min_value=2.0, max_value=80.0, value=def_l, step=1.0)
-with p4:
-    raw_w = float(parsed_req["max_w_mm"]) if parsed_req["max_w_mm"] is not None else 20.0
-    def_w = min(max(raw_w, 1.0), 150.0)
-    max_w_mm = st.number_input("4. Max Allowable Disp w_max (mm):", min_value=1.0, max_value=150.0, value=def_w, step=1.0)
-lim1, lim2 = st.columns(2)
-with lim1:
-    max_d_m = st.number_input("Max Diameter / Width D_max (m) — Segregation Limit:", min_value=min_d_m, max_value=4.0, value=max(1.50, float(min_d_m)), step=0.05)
-with lim2:
-    max_l_m = st.number_input("Max Length / Depth L_max (m) — Drilling Rig Limit:", min_value=min_l_m, max_value=100.0, value=max(35.0, float(min_l_m)), step=1.0)
-
-B_barrette_len = 2.0
-t_hollow_mm = 20.0
-if elem_type == "Barrette / Slurry Wall":
-    B_barrette_len = st.number_input("Barrette Plan Length Lw (m):", min_value=0.5, max_value=15.0, value=2.5, step=0.25)
-elif elem_type == "Hollow Pile":
-    t_hollow_mm = st.number_input("Hollow Pile Wall Thickness t_wall (mm):", min_value=4.0, max_value=250.0, value=20.0, step=2.0)
-
-st.markdown("#### 5. Site Soil Profile & Groundwater Table (Upload Saved Project or Use Default Profile)")
-g1, g2, g3 = st.columns([1.4, 1.4, 1.0])
-with g1:
-    soil_preset = st.selectbox(
-        "Or Select Default Soil Profile:",
-        (
-            "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)",
-            "Soil Over Rock Socket (Clay, Marl, Chalk, Limestone)",
-            "Dense Sand", "Loose Sand", "Clay", "Marl", "Silt", "Chalk", "Soft Limestone", "Hard Limestone / Dolomite",
-        ),
-    )
-with g2:
-    pm_mode = st.radio(
-        "Pressuremeter Input Mode:",
-        ("Effective Stress σ'h (kPa) — GWT Already Deducted", "Total Pressure P0_total (kPa) — Deduct Groundwater u0"),
-    )
-with g3:
-    def_gwt = parsed_req["gwt_m"] if parsed_req["gwt_m"] is not None else 5.0
-    gwt_depth_m = st.number_input("Groundwater z_GWT (m):", min_value=0.0, max_value=200.0, value=float(def_gwt), step=0.5)
+        gwt_depth_m = st.number_input("Groundwater z_GWT (m):", min_value=0.0, max_value=200.0, step=0.5, key="w_gwt")
 
 preset_key = f"{mat_name}_{soil_preset}"
 if "ai_layers_df" not in st.session_state or st.session_state.get("ai_preset_key") != preset_key:
@@ -358,7 +337,6 @@ if "ai_layers_df" not in st.session_state or st.session_state.get("ai_preset_key
     st.session_state["ai_preset_key"] = preset_key
 
 render_shared_soil_toolbar("ai_layers_df", mat_name, project_prefix="ai")
-
 
 edited_soil_df = st.data_editor(st.session_state["ai_layers_df"], num_rows="dynamic", use_container_width=True, hide_index=True)
 st.session_state["ai_layers_df"] = edited_soil_df
@@ -374,14 +352,16 @@ if "Total Pressure" in pm_mode and len(eff_soil_df) > 0:
     st.info(f"Groundwater Active at z_GWT = {gwt_depth_m:.2f} m: u0 = 9.81·(z - z_GWT) automatically deducted.")
 else:
     st.info("Pressuremeter Mode: Effective Horizontal Stress σ'h (kPa) — Groundwater pore pressure already deducted.")
+
 st.markdown("---")
 st.subheader("3. Run AI Physical Optimization & Compare Optimal Alternatives")
 
 if st.button("Find Optimal Foundation Design (Based on 5 Inputs)", type="primary"):
     with st.spinner("Scanning geometries with pure geomechanical physics..."):
-        d_cands = np.round(np.arange(min_d_m, max_d_m + 0.001, 0.10), 2)
-        l_cands = np.round(np.arange(min_l_m, max_l_m + 0.001, 2.0), 1)
-        dim_col_name = "Width B (m)" if elem_type == "Barrette / Slurry Wall" else "Diameter D (m)"
+        d_step = (2.0 * M_PER_IN) if is_us else 0.10
+        l_step = (5.0 * M_PER_FT) if is_us else 2.0
+        d_cands = np.arange(min_d_m, max_d_m + 1e-4, d_step)
+        l_cands = np.arange(min_l_m, max_l_m + 1e-4, l_step)
         valid_designs = []
         for d_val in d_cands:
             for l_val in l_cands:
@@ -395,51 +375,125 @@ if st.button("Find Optimal Foundation Design (Based on 5 Inputs)", type="primary
                 if p_ult >= req_load_kn * 1.02:
                     w_at_req = float(np.interp(req_load_kn, p_c, w_c))
                     if w_at_req <= max_w_mm:
-                        vol_m3 = round(a_ax * float(l_val), 2)
+                        vol_m3 = a_ax * float(l_val)
                         valid_designs.append({
                             "Element": elem_type,
                             "Material": mat_name,
                             "Mode": load_dir,
-                            dim_col_name: float(d_val),
-                            "Length L (m)": float(l_val),
-                            "Material Volume (m³)": vol_m3,
-                            "Ultimate Capacity (kN)": round(p_ult, 1),
-                            "Disp @ Req Load (mm)": round(w_at_req, 2),
-                            "p_curve": p_c,
-                            "w_curve": w_c,
+                            "d_m": float(d_val),
+                            "l_m": float(l_val),
+                            "vol_m3": float(vol_m3),
+                            "p_ult_kn": float(p_ult),
+                            "w_req_mm": float(w_at_req),
+                            "p_curve_kn": p_c,
+                            "w_curve_mm": w_c,
                         })
         st.session_state["ai_opt_results"] = valid_designs
-        st.session_state["ai_dim_col"] = dim_col_name
 
 if "ai_opt_results" in st.session_state:
     res_list = st.session_state["ai_opt_results"]
-    dim_col = st.session_state.get("ai_dim_col", "Diameter D (m)")
-    dim_short = "B" if "Width" in dim_col else "D"
     if len(res_list) == 0:
         st.error("No geometry within the search range satisfied both capacity and max displacement. Try increasing D_min, L_min, or w_max.")
     else:
-        res_sorted = sorted(res_list, key=lambda x: x["Material Volume (m³)"])
+        res_sorted = sorted(res_list, key=lambda x: x["vol_m3"])
         best = res_sorted[0]
-        st.success(
-            f"**Recommended Optimal Solution:** {best['Element']} ({best['Material']}, {best['Mode']}) | "
-            f"{dim_short} = **{best[dim_col]} m**, L = **{best['Length L (m)']} m** | "
-            f"Capacity = **{best['Ultimate Capacity (kN)']:,.1f} kN** | "
-            f"Disp = **{best['Disp @ Req Load (mm)']} mm** (≤ {max_w_mm} mm) | Volume = **{best['Material Volume (m³)']} m³**"
-        )
-        top_df = pd.DataFrame(res_sorted[:6]).drop(columns=["p_curve", "w_curve"])
-        st.dataframe(top_df, use_container_width=True, hide_index=True)
 
-        fig, ax = plt.subplots(figsize=(9.5, 4.6))
-        for idx_r, item in enumerate(res_sorted[:3]):
-            lbl = f"Option {idx_r+1}: {dim_short}={item[dim_col]}m, L={item['Length L (m)']}m (Vol={item['Material Volume (m³)']}m³)"
-            ax.plot(item["w_curve"], item["p_curve"], linewidth=2.2, label=lbl)
+        if is_us:
+            dim_col = "Width B (in)" if elem_type == "Barrette / Slurry Wall" else "Diameter D (in)"
+            dim_short = "B" if "Width" in dim_col else "D"
+            b_d = round(best["d_m"] / M_PER_IN, 1)
+            b_l = round(best["l_m"] / M_PER_FT, 1)
+            b_p = round(best["p_ult_kn"] / KN_PER_KIP, 1)
+            b_w = round(best["w_req_mm"] / MM_PER_IN, 2)
+            b_v = round(best["vol_m3"] * FT3_PER_M3, 1)
+            max_w_disp = round(max_w_mm / MM_PER_IN, 2)
+            req_p_disp = round(req_load_kn / KN_PER_KIP, 1)
 
-        ax.axhline(req_load_kn, color="red", linestyle="--", label=f"Required Load = {req_load_kn:,.0f} kN")
-        ax.axvline(max_w_mm, color="green", linestyle=":", label=f"Max Allowable Disp = {max_w_mm:.1f} mm")
-        ax.set_xlabel("Head Displacement w0 (mm)", fontweight="bold")
-        ax.set_ylabel("Head Load (kN)", fontweight="bold")
-        ax.set_title("AI Advisor: Top 3 Optimal Foundation Load-Displacement Curves", fontweight="bold")
-        ax.set_xlim(0, max(max_w_mm * 1.6, 30.0))
+            st.success(
+                f"**Recommended Optimal Solution:** {best['Element']} ({best['Material']}, {best['Mode']}) | "
+                f"{dim_short} = **{b_d} in**, L = **{b_l} ft** | "
+                f"Capacity = **{b_p:,.1f} kips** | "
+                f"Disp = **{b_w} in** (≤ {max_w_disp} in) | Volume = **{b_v:,.1f} ft³**"
+            )
+
+            rows_ui = []
+            for r in res_sorted[:6]:
+                rows_ui.append({
+                    "Element": r["Element"],
+                    "Material": r["Material"],
+                    "Mode": r["Mode"],
+                    dim_col: round(r["d_m"] / M_PER_IN, 1),
+                    "Length L (ft)": round(r["l_m"] / M_PER_FT, 1),
+                    "Material Volume (ft³)": round(r["vol_m3"] * FT3_PER_M3, 1),
+                    "Ultimate Capacity (kips)": round(r["p_ult_kn"] / KN_PER_KIP, 1),
+                    "Disp @ Req Load (in)": round(r["w_req_mm"] / MM_PER_IN, 2),
+                })
+            top_df = pd.DataFrame(rows_ui)
+            st.dataframe(top_df, use_container_width=True, hide_index=True)
+
+            fig, ax = plt.subplots(figsize=(9.5, 4.6))
+            for idx_r, item in enumerate(res_sorted[:3]):
+                d_u = round(item["d_m"] / M_PER_IN, 1)
+                l_u = round(item["l_m"] / M_PER_FT, 1)
+                v_u = round(item["vol_m3"] * FT3_PER_M3, 1)
+                lbl = f"Option {idx_r+1}: {dim_short}={d_u} in, L={l_u} ft (Vol={v_u:,.0f} ft³)"
+                ax.plot(
+                    np.array(item["w_curve_mm"]) / MM_PER_IN,
+                    np.array(item["p_curve_kn"]) / KN_PER_KIP,
+                    linewidth=2.2,
+                    label=lbl,
+                )
+            ax.axhline(req_p_disp, color="red", linestyle="--", label=f"Required Load = {req_p_disp:,.1f} kips")
+            ax.axvline(max_w_disp, color="green", linestyle=":", label=f"Max Allowable Disp = {max_w_disp:.2f} in")
+            ax.set_xlabel("Head Displacement w0 (in)", fontweight="bold")
+            ax.set_ylabel("Head Load (kips)", fontweight="bold")
+            ax.set_title("AI Advisor: Top 3 Optimal Foundation Load-Displacement Curves (US Customary Units)", fontweight="bold")
+            ax.set_xlim(0, max(max_w_disp * 1.6, 1.2))
+        else:
+            dim_col = "Width B (m)" if elem_type == "Barrette / Slurry Wall" else "Diameter D (m)"
+            dim_short = "B" if "Width" in dim_col else "D"
+            b_d = round(best["d_m"], 2)
+            b_l = round(best["l_m"], 1)
+            b_p = round(best["p_ult_kn"], 1)
+            b_w = round(best["w_req_mm"], 2)
+            b_v = round(best["vol_m3"], 2)
+
+            st.success(
+                f"**Recommended Optimal Solution:** {best['Element']} ({best['Material']}, {best['Mode']}) | "
+                f"{dim_short} = **{b_d} m**, L = **{b_l} m** | "
+                f"Capacity = **{b_p:,.1f} kN** | "
+                f"Disp = **{b_w} mm** (≤ {max_w_mm} mm) | Volume = **{b_v} m³**"
+            )
+
+            rows_ui = []
+            for r in res_sorted[:6]:
+                rows_ui.append({
+                    "Element": r["Element"],
+                    "Material": r["Material"],
+                    "Mode": r["Mode"],
+                    dim_col: round(r["d_m"], 2),
+                    "Length L (m)": round(r["l_m"], 1),
+                    "Material Volume (m³)": round(r["vol_m3"], 2),
+                    "Ultimate Capacity (kN)": round(r["p_ult_kn"], 1),
+                    "Disp @ Req Load (mm)": round(r["w_req_mm"], 2),
+                })
+            top_df = pd.DataFrame(rows_ui)
+            st.dataframe(top_df, use_container_width=True, hide_index=True)
+
+            fig, ax = plt.subplots(figsize=(9.5, 4.6))
+            for idx_r, item in enumerate(res_sorted[:3]):
+                d_u = round(item["d_m"], 2)
+                l_u = round(item["l_m"], 1)
+                v_u = round(item["vol_m3"], 2)
+                lbl = f"Option {idx_r+1}: {dim_short}={d_u}m, L={l_u}m (Vol={v_u}m³)"
+                ax.plot(item["w_curve_mm"], item["p_curve_kn"], linewidth=2.2, label=lbl)
+            ax.axhline(req_load_kn, color="red", linestyle="--", label=f"Required Load = {req_load_kn:,.0f} kN")
+            ax.axvline(max_w_mm, color="green", linestyle=":", label=f"Max Allowable Disp = {max_w_mm:.1f} mm")
+            ax.set_xlabel("Head Displacement w0 (mm)", fontweight="bold")
+            ax.set_ylabel("Head Load (kN)", fontweight="bold")
+            ax.set_title("AI Advisor: Top 3 Optimal Foundation Load-Displacement Curves", fontweight="bold")
+            ax.set_xlim(0, max(max_w_mm * 1.6, 30.0))
+
         ax.grid(True, linestyle="--", alpha=0.45)
         ax.legend(fontsize=8.5)
         plt.tight_layout()
@@ -449,4 +503,5 @@ if "ai_opt_results" in st.session_state:
         with pd.ExcelWriter(buf, engine="xlsxwriter") as writer:
             top_df.to_excel(writer, sheet_name="Optimal Alternatives", index=False)
             eff_soil_df.to_excel(writer, sheet_name="Site Soil Profile", index=False)
-        st.download_button("Download AI Optimization Report (.xlsx)", buf.getvalue(), "AI_Foundation_Optimization.xlsx")
+        file_tag = "US_Units" if is_us else "Metric_SI"
+        st.download_button(f"Download AI Optimization Report ({file_tag}.xlsx)", buf.getvalue(), f"AI_Foundation_Optimization_{file_tag}.xlsx")
