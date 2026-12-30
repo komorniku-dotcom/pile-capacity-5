@@ -183,7 +183,7 @@ def run_barrette_partial_load(layers_df, E, B_w, L_w, target_P0):
         t_peak_seg, t_res_seg, t_mob_seg, F_fric_seg, np.cumsum(F_fric_seg),
         dw_elastic_seg, float(P_node[-1]) / A, state_seg,
     )
-
+@st.cache_data(show_spinner=False)
 def find_max_friction_load_zero_base(layers_df, E, B_w, L_w):
     U = 2.0 * (B_w + L_w)
     depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
@@ -397,17 +397,28 @@ with btn_c3:
         st.session_state["bc_layers_df"] = build_layered_profile_df(soil_preset, wall_mat)
         st.rerun()
 
-st.caption(f"Barrette Section: B = {B_w:.2f} m × Lw = {L_w:.2f} m (A = {B_w*L_w:.2f} m², U = {2*(B_w+L_w):.2f} m) | Embedded Depth H = {H_wall:.2f} m.")
-edited_df = st.data_editor(
-    st.session_state["bc_layers_df"], num_rows="dynamic", use_container_width=True, hide_index=True, key="bc_soil_editor",
-    column_config={
-        "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
-        "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
-        "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
-    },
-)
+st.caption(f"Barrette Section: B = {B_w:.2f} m × Lw = {L_w:.2f} m (A = {B_w*L_w:.2f} m², U = {2*(B_w+L_w):.2f} m) | Embedded Depth H = {H_wall:.2f} m. Edit layers freely below — the model pauses until you click 'Apply Soil Profile & Run Analysis'.")
 
-if len(edited_df) > 0:
+with st.form("bc_soil_profile_form", clear_on_submit=False):
+    edited_df = st.data_editor(
+        st.session_state["bc_layers_df"],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="bc_soil_editor",
+        column_config={
+            "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
+            "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
+            "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
+        },
+    )
+    apply_soil_btn = st.form_submit_button(
+        "Apply Soil Profile & Run Analysis",
+        type="primary",
+        use_container_width=True,
+    )
+
+if apply_soil_btn and len(edited_df) > 0:
     cleaned_edit = edited_df.copy()
     cleaned_edit["Layer Thickness (m)"] = pd.to_numeric(cleaned_edit["Layer Thickness (m)"], errors="coerce").fillna(1.0)
     cleaned_edit["Soil Type"] = cleaned_edit["Soil Type"].fillna("Dense Sand")
@@ -417,9 +428,9 @@ if len(edited_df) > 0:
     cleaned_edit["Residual Friction δ_res (°)"] = pd.to_numeric(cleaned_edit["Residual Friction δ_res (°)"], errors="coerce").fillna(25.0)
     cleaned_edit["Residual Disp w_res (mm)"] = pd.to_numeric(cleaned_edit["Residual Disp w_res (mm)"], errors="coerce").fillna(8.0)
     synced_df = sync_depths_and_thickness(cleaned_edit, st.session_state["bc_layers_df"], wall_mat)
-    if not synced_df.equals(st.session_state["bc_layers_df"]):
-        st.session_state["bc_layers_df"] = synced_df
-        st.rerun()
+    st.session_state["bc_layers_df"] = synced_df
+    st.rerun()
+
 
 raw_input_soil_df = st.session_state["bc_layers_df"].copy().reset_index(drop=True)
 full_soil_df = raw_input_soil_df.copy()
@@ -583,7 +594,8 @@ else:
             }
             st.rerun()
 
-if len(layers_df) > 0:
+@st.cache_data(show_spinner=False)
+def compute_barrette_comp_curve(layers_df, E, B_w, L_w, P_max_user, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table):
     F_fric_at_zero_base = find_max_friction_load_zero_base(layers_df, E, B_w, L_w)
     P0_list, w0_tot_list, w0_el_list, w0_fr_list, Pbase_list, cum_fric_list = [], [], [], [], [], []
     partial_loads = np.linspace(0.0, min(F_fric_at_zero_base, P_max_user), 25) if F_fric_at_zero_base > 0 else []
@@ -613,6 +625,20 @@ if len(layers_df) > 0:
                 last_w_mm = w_curr_mm
             if p_curr >= P_max_user:
                 break
+
+    return F_fric_at_zero_base, P0_list, w0_tot_list, w0_el_list, w0_fr_list, Pbase_list, cum_fric_list
+
+if len(layers_df) > 0:
+    (
+        F_fric_at_zero_base,
+        P0_list,
+        w0_tot_list,
+        w0_el_list,
+        w0_fr_list,
+        Pbase_list,
+        cum_fric_list,
+    ) = compute_barrette_comp_curve(layers_df, E, B_w, L_w, P_max_user, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table)
+
 
     st.markdown("---")
     st.subheader("2. Interactive Load Evaluation & Simulation Results")
