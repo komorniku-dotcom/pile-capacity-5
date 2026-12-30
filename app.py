@@ -1204,13 +1204,12 @@ if len(layers_df) > 0:
     if run_10_steps_btn:
         A_pile = np.pi * (D ** 2) / 4.0
         if has_field_depth_stages and use_exact_field_loads:
-            field_p_list = sorted(clean_ms_df["P0_num"].unique().tolist())
-            step_loads = np.array([0.0] + [p for p in field_p_list if p > 0.0], dtype=float)
+            p_from_b = clean_ms_df["P0_num"].dropna().tolist()
+            p_from_a = clean_field["Measured Head Load P0 (kN)"].dropna().tolist() if len(clean_field) > 0 else []
+            field_p_list = sorted(set(round(float(p), 1) for p in (p_from_a + p_from_b) if p > 0.0))
+            step_loads = np.array([0.0] + field_p_list, dtype=float)
         else:
-            max_cap_available = max(P0_list) if len(P0_list) > 0 else sim_max_load
-            effective_max_sim = min(float(sim_max_load), float(max_cap_available))
-            step_loads = np.linspace(0.0, effective_max_sim, 11)
-
+            step_loads = np.linspace(0.0, float(sim_max_load), 11)
 
         sim_records = []
         step_profiles = []
@@ -1220,7 +1219,7 @@ if len(layers_df) > 0:
                 res_s = run_pile_model_partial_load(layers_df, E, D, min(p_req, F_fric_at_zero_base))
             else:
                 low_wb, high_wb = 0.0, 0.15
-                for _ in range(45):
+                for _ in range(55):
                     mid_wb = 0.5 * (low_wb + high_wb)
                     res_tmp = run_pile_model_from_base(
                         layers_df, E, D, mid_wb, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
@@ -1232,6 +1231,7 @@ if len(layers_df) > 0:
                 res_s = run_pile_model_from_base(
                     layers_df, E, D, 0.5 * (low_wb + high_wb), base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
                 )
+
 
             d_s, wt_s, we_s, wf_s, Pn_s, qb_s = res_s[0], res_s[1], res_s[2], res_s[3], res_s[4], res_s[11]
             p_act = float(Pn_s.item(0))
