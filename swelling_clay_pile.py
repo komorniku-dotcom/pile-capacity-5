@@ -57,6 +57,10 @@ SOIL_COLORS = {
     "Swelling Clay (High)": "#e6b0aa",
     "Swelling Clay (Medium)": "#f5cba7",
     "Swelling Marl": "#fcf3cf",
+    "Soft Clay": "#f5b7b1",
+    "Medium Clay": "#e6b0aa",
+    "Stiff Clay": "#cd6155",
+    "Organic Soil / Peat": "#a04000",
     "Non-Swelling Fill": "#d5d8dc",
     "Silt": "#d4efdf",
     "Dense Sand (Anchor)": "#f5b041",
@@ -156,6 +160,7 @@ def build_swell_mesh(layers_df, z_wet, z_sleeve, max_dz=1.0):
         z_prev = z_bot
 
     return pd.DataFrame(rows).reset_index(drop=True)
+@st.cache_data(show_spinner=False)
 def solve_swelling_pile_equilibrium(
     mesh_df, E, D, gamma_pile, P0_service, z_wet, z_sleeve, moisture_progress
 ):
@@ -451,12 +456,31 @@ with btn_c3:
         st.session_state["sw_layers_df"] = build_swell_preset_df(soil_preset, pile_mat)
         st.rerun()
 
-edited_df = st.data_editor(st.session_state["sw_layers_df"], num_rows="dynamic", use_container_width=True, hide_index=True, key="sw_soil_editor", column_config={"Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True), "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True), "Swelling Layer?": st.column_config.CheckboxColumn("Swelling Layer?", default=True)})
-if len(edited_df) > 0:
+st.caption(f"Operator-set Pile Length L = {L_pile:.2f} m. Edit swelling & anchor layers freely below — the model pauses until you click 'Apply Soil Profile & Run Analysis'.")
+
+with st.form("sw_soil_profile_form", clear_on_submit=False):
+    edited_df = st.data_editor(
+        st.session_state["sw_layers_df"],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="sw_soil_editor",
+        column_config={
+            "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
+            "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
+            "Swelling Layer?": st.column_config.CheckboxColumn("Swelling Layer?", default=True),
+        },
+    )
+    apply_soil_btn = st.form_submit_button(
+        "Apply Soil Profile & Run Analysis",
+        type="primary",
+        use_container_width=True,
+    )
+
+if apply_soil_btn and len(edited_df) > 0:
     synced_df = sync_depths_and_thickness(edited_df, st.session_state["sw_layers_df"], pile_mat)
-    if not synced_df.equals(st.session_state["sw_layers_df"]):
-        st.session_state["sw_layers_df"] = synced_df
-        st.rerun()
+    st.session_state["sw_layers_df"] = synced_df
+    st.rerun()
 
 full_soil_df = st.session_state["sw_layers_df"].copy().reset_index(drop=True)
 layers_df = slice_layers_to_pile_length(full_soil_df, L_pile)
