@@ -71,51 +71,55 @@ def render_soil_profile_widget(key_prefix="alt_sens_soil", default_depth=25.0):
         )
 
     prev_df = st.session_state[sk].copy().reset_index(drop=True)
-    edited = st.data_editor(
-        prev_df,
-        num_rows="dynamic",
-        use_container_width=True,
-        hide_index=True,
-        key=f"{key_prefix}_editor_{st.session_state[ver_key]}",
-        column_config={
-            "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=tuple(ALL_SOIL_OPTIONS), required=True),
-            "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", min_value=0.5, max_value=150.0, step=0.5),
-            "Horizontal Stress sigma'_h (kPa)": st.column_config.NumberColumn("Horizontal Stress sigma'_h (kPa)", min_value=0.0, max_value=5000.0, step=5.0),
-            "Peak Friction Angle delta_peak (deg)": st.column_config.NumberColumn("Peak Friction Angle delta_peak (deg)", min_value=0.0, max_value=60.0, step=0.5),
-            "Residual Friction Angle delta_res (deg)": st.column_config.NumberColumn("Residual Friction Angle delta_res (deg)", min_value=0.0, max_value=60.0, step=0.5),
-            "Peak Displacement w_peak (mm)": st.column_config.NumberColumn("Peak Displacement w_peak (mm)", min_value=0.5, max_value=100.0, step=0.5),
-            "Residual Displacement w_res (mm)": st.column_config.NumberColumn("Residual Displacement w_res (mm)", min_value=1.0, max_value=200.0, step=1.0),
-        },
-    )
+    with st.form(f"{key_prefix}_soil_form", clear_on_submit=False):
+        edited = st.data_editor(
+            prev_df,
+            num_rows="dynamic",
+            use_container_width=True,
+            hide_index=True,
+            key=f"{key_prefix}_editor_{st.session_state[ver_key]}",
+            column_config={
+                "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=tuple(ALL_SOIL_OPTIONS), required=True),
+                "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", min_value=0.5, max_value=150.0, step=0.5),
+                "Horizontal Stress sigma'_h (kPa)": st.column_config.NumberColumn("Horizontal Stress sigma'_h (kPa)", min_value=0.0, max_value=5000.0, step=5.0),
+                "Peak Friction Angle delta_peak (deg)": st.column_config.NumberColumn("Peak Friction Angle delta_peak (deg)", min_value=0.0, max_value=60.0, step=0.5),
+                "Residual Friction Angle delta_res (deg)": st.column_config.NumberColumn("Residual Friction Angle delta_res (deg)", min_value=0.0, max_value=60.0, step=0.5),
+                "Peak Displacement w_peak (mm)": st.column_config.NumberColumn("Peak Displacement w_peak (mm)", min_value=0.5, max_value=100.0, step=0.5),
+                "Residual Displacement w_res (mm)": st.column_config.NumberColumn("Residual Displacement w_res (mm)", min_value=1.0, max_value=200.0, step=1.0),
+            },
+        )
+        apply_soil_btn = st.form_submit_button(
+            "Apply Soil Profile & Run Analysis",
+            type="primary",
+            use_container_width=True,
+        )
 
-    edited_clean = edited.copy().reset_index(drop=True)
-    changed_soil = False
-    for idx in range(len(edited_clean)):
-        stype = str(edited_clean.loc[idx, "Soil Type"]).strip()
-        if not stype or stype == "None" or stype == "nan":
-            stype = ALL_SOIL_OPTIONS[0]
-            edited_clean.loc[idx, "Soil Type"] = stype
-            changed_soil = True
+    if apply_soil_btn:
+        edited_clean = edited.copy().reset_index(drop=True)
+        for idx in range(len(edited_clean)):
+            stype = str(edited_clean.loc[idx, "Soil Type"]).strip()
+            if not stype or stype == "None" or stype == "nan":
+                stype = ALL_SOIL_OPTIONS[0]
+                edited_clean.loc[idx, "Soil Type"] = stype
 
-        is_new_row = idx >= len(prev_df)
-        is_type_changed = (not is_new_row) and (stype != str(prev_df.loc[idx, "Soil Type"]).strip())
+            is_new_row = idx >= len(prev_df)
+            is_type_changed = (not is_new_row) and (stype != str(prev_df.loc[idx, "Soil Type"]).strip())
 
-        if is_new_row or is_type_changed:
-            dp, dr, wp, wr = _get_soil_params_for_alt(stype, "Concrete")
-            edited_clean.loc[idx, "Peak Friction Angle delta_peak (deg)"] = dp
-            edited_clean.loc[idx, "Residual Friction Angle delta_res (deg)"] = dr
-            edited_clean.loc[idx, "Peak Displacement w_peak (mm)"] = wp
-            edited_clean.loc[idx, "Residual Displacement w_res (mm)"] = wr
-            if is_new_row and pd.isna(edited_clean.loc[idx, "Horizontal Stress sigma'_h (kPa)"]):
-                edited_clean.loc[idx, "Horizontal Stress sigma'_h (kPa)"] = 150.0
-            changed_soil = True
+            if is_new_row or is_type_changed:
+                dp, dr, wp, wr = _get_soil_params_for_alt(stype, "Concrete")
+                edited_clean.loc[idx, "Peak Friction Angle delta_peak (deg)"] = dp
+                edited_clean.loc[idx, "Residual Friction Angle delta_res (deg)"] = dr
+                edited_clean.loc[idx, "Peak Displacement w_peak (mm)"] = wp
+                edited_clean.loc[idx, "Residual Displacement w_res (mm)"] = wr
+                if is_new_row and pd.isna(edited_clean.loc[idx, "Horizontal Stress sigma'_h (kPa)"]):
+                    edited_clean.loc[idx, "Horizontal Stress sigma'_h (kPa)"] = 150.0
 
-    st.session_state[sk] = edited_clean
-    if changed_soil:
+        st.session_state[sk] = edited_clean
         st.session_state[ver_key] += 1
         st.rerun()
 
-    return edited_clean
+    return st.session_state[sk]
+
 
 render_comparison_report_builder = getattr(ill, "render_comparison_report_builder", lambda **kwargs: None)
 plt.rcParams["font.family"] = "serif"
@@ -292,7 +296,7 @@ def find_max_friction_zero_base(layers_df, E, A, U):
             best_p = pa
     return best_p
 
-
+@st.cache_data(show_spinner=False)
 def compute_full_curve(layers_df, E, A, U, P_max, base_model_type, B_parab, q_ult_hyp, k_init_hyp, max_w_mm=50.0):
     f_lim = find_max_friction_zero_base(layers_df, E, A, U)
     p_list, w_list = [0.0], [0.0]
