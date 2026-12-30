@@ -242,7 +242,7 @@ def run_mid_plug_partial(mesh_df, E, D_out, t_wall, D_open_plug, z_plug, soil_in
         t_peak_seg, t_res_seg, t_mob_seg, F_out_seg, F_in_seg,
         cum_fric_seg, dw_elastic_seg, state_seg, 0.0, 0.0, "No Mid-Plug Movement",
     )
-
+@st.cache_data(show_spinner=False)
 def find_max_mid_plug_load_zero_plug_disp(mesh_df, E, D_out, t_wall, D_open_plug, z_plug, soil_intrusion, H_intrusion_up):
     _, D_open_eff, _, _, A_wall_shaft, _, _, _, U_out, U_in_shaft, _ = get_mid_plug_geometry(D_out, t_wall, D_open_plug)
     depths = [0.0] + mesh_df["Bottom Depth (m)"].tolist()
@@ -620,16 +620,28 @@ with btn_c3:
         st.session_state["hmp_layers_df"] = build_layered_profile_df(soil_preset, pile_mat)
         st.rerun()
 
-edited_df = st.data_editor(
-    st.session_state["hmp_layers_df"], num_rows="dynamic", use_container_width=True, hide_index=True, key="hmp_soil_editor",
-    column_config={
-        "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
-        "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
-        "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
-    },
-)
+st.caption(f"Operator-set Pile Length L = {L_pile:.2f} m (Mid-Plug at z = {z_plug:.2f} m). Edit layers freely below — the model pauses until you click 'Apply Soil Profile & Run Analysis'.")
 
-if len(edited_df) > 0:
+with st.form("hmp_soil_profile_form", clear_on_submit=False):
+    edited_df = st.data_editor(
+        st.session_state["hmp_layers_df"],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="hmp_soil_editor",
+        column_config={
+            "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
+            "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
+            "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
+        },
+    )
+    apply_soil_btn = st.form_submit_button(
+        "Apply Soil Profile & Run Analysis",
+        type="primary",
+        use_container_width=True,
+    )
+
+if apply_soil_btn and len(edited_df) > 0:
     cleaned_edit = edited_df.copy()
     cleaned_edit["Layer Thickness (m)"] = pd.to_numeric(cleaned_edit["Layer Thickness (m)"], errors="coerce").fillna(1.0)
     cleaned_edit["Soil Type"] = cleaned_edit["Soil Type"].fillna("Dense Sand")
@@ -639,9 +651,10 @@ if len(edited_df) > 0:
     cleaned_edit["Residual Friction δ_res (°)"] = pd.to_numeric(cleaned_edit["Residual Friction δ_res (°)"], errors="coerce").fillna(25.0)
     cleaned_edit["Residual Disp w_res (mm)"] = pd.to_numeric(cleaned_edit["Residual Disp w_res (mm)"], errors="coerce").fillna(8.0)
     synced_df = sync_depths_and_thickness(cleaned_edit, st.session_state["hmp_layers_df"], pile_mat)
-    if not synced_df.equals(st.session_state["hmp_layers_df"]):
-        st.session_state["hmp_layers_df"] = synced_df
-        st.rerun()
+    st.session_state["hmp_layers_df"] = synced_df
+    st.rerun()
+
+
 
 raw_input_soil_df = st.session_state["hmp_layers_df"].copy().reset_index(drop=True)
 full_soil_df = raw_input_soil_df.copy()
@@ -762,7 +775,11 @@ else:
             }
             st.rerun()
 
-if len(mesh_df) > 0:
+@st.cache_data(show_spinner=False)
+def compute_mid_plug_curve(
+    mesh_df, E, D_out, t_wall, D_open_plug, z_plug, soil_intrusion, H_intrusion_up,
+    lower_sand_plug, P_max_user, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
+):
     P_thresh_plug = find_max_mid_plug_load_zero_plug_disp(
         mesh_df, E, D_out, t_wall, D_open_plug, z_plug, soil_intrusion, H_intrusion_up
     )
@@ -781,6 +798,23 @@ if len(mesh_df) > 0:
         w0_fr_list.append(float(rb[3].item(0) * 1000.0))
         if pc >= P_max_user and wp > 0.01:
             break
+
+    return P_thresh_plug, peak_cap, P0_list, w0_tot_list, w0_el_list, w0_fr_list
+
+if len(mesh_df) > 0:
+    (
+        P_thresh_plug,
+        peak_cap,
+        P0_list,
+        w0_tot_list,
+        w0_el_list,
+        w0_fr_list,
+    ) = compute_mid_plug_curve(
+        mesh_df, E, D_out, t_wall, D_open_plug, z_plug, soil_intrusion, H_intrusion_up,
+        lower_sand_plug, P_max_user, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
+    )
+
+
 
     st.markdown("---")
     st.subheader("2. Interactive Mid-Depth Plug Evaluation & Depth Transfer")
