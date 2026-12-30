@@ -562,7 +562,7 @@ with g1:
         (
             "Multi-layer (Fill, Silt, Marl, Clay, Dense Sand)",
             "Soil Over Rock Socket (Clay, Marl, Chalk, Limestone)",
-            "Dense Sand", "Loose Sand", "Clay", "Marl", "Silt", "Chalk", "Soft Limestone", "Hard Limestone / Dolomite",
+            "Dense Sand", "Loose Sand", "Soft Clay", "Medium Clay", "Clay", "Stiff Clay", "Organic Soil / Peat", "Marl", "Silt", "Chalk", "Soft Limestone", "Hard Limestone / Dolomite",
         ),
         key="w_soil_preset",
     )
