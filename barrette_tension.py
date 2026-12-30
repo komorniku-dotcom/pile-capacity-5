@@ -170,6 +170,7 @@ def run_barrette_tension_partial(layers_df, E, B_w, L_w, gamma_wall, target_T0):
         depths, w_total_node, w_elastic_node, np.maximum(w_total_node - w_elastic_node, 0.0), T_node,
         t_peak_seg, t_res_seg, t_mob_seg, F_fric_seg, np.cumsum(F_fric_seg), state_seg,
     )
+@st.cache_data(show_spinner=False)
 def find_max_uplift_zero_base_disp(layers_df, E, B_w, L_w, gamma_wall):
     A, U = B_w * L_w, 2.0 * (B_w + L_w)
     depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
@@ -362,17 +363,28 @@ with btn_c3:
         st.session_state["bt_layers_df"] = build_layered_profile_df(soil_preset, wall_mat)
         st.rerun()
 
-st.caption(f"Barrette Section: B = {B_w:.2f} m × Lw = {L_w:.2f} m (A = {B_w*L_w:.2f} m², U = {2*(B_w+L_w):.2f} m) | Embedded Depth H = {H_wall:.2f} m.")
-edited_df = st.data_editor(
-    st.session_state["bt_layers_df"], num_rows="dynamic", use_container_width=True, hide_index=True, key="bt_soil_editor",
-    column_config={
-        "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
-        "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
-        "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
-    },
-)
+st.caption(f"Barrette Section: B = {B_w:.2f} m × Lw = {L_w:.2f} m (A = {B_w*L_w:.2f} m², U = {2*(B_w+L_w):.2f} m) | Embedded Depth H = {H_wall:.2f} m. Edit layers freely below — the model pauses until you click 'Apply Soil Profile & Run Analysis'.")
 
-if len(edited_df) > 0:
+with st.form("bt_soil_profile_form", clear_on_submit=False):
+    edited_df = st.data_editor(
+        st.session_state["bt_layers_df"],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="bt_soil_editor",
+        column_config={
+            "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
+            "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
+            "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
+        },
+    )
+    apply_soil_btn = st.form_submit_button(
+        "Apply Soil Profile & Run Analysis",
+        type="primary",
+        use_container_width=True,
+    )
+
+if apply_soil_btn and len(edited_df) > 0:
     cleaned_edit = edited_df.copy()
     cleaned_edit["Layer Thickness (m)"] = pd.to_numeric(cleaned_edit["Layer Thickness (m)"], errors="coerce").fillna(1.0)
     cleaned_edit["Soil Type"] = cleaned_edit["Soil Type"].fillna("Dense Sand")
@@ -382,9 +394,9 @@ if len(edited_df) > 0:
     cleaned_edit["Residual Friction δ_res (°)"] = pd.to_numeric(cleaned_edit["Residual Friction δ_res (°)"], errors="coerce").fillna(25.0)
     cleaned_edit["Residual Disp w_res (mm)"] = pd.to_numeric(cleaned_edit["Residual Disp w_res (mm)"], errors="coerce").fillna(8.0)
     synced_df = sync_depths_and_thickness(cleaned_edit, st.session_state["bt_layers_df"], wall_mat)
-    if not synced_df.equals(st.session_state["bt_layers_df"]):
-        st.session_state["bt_layers_df"] = synced_df
-        st.rerun()
+    st.session_state["bt_layers_df"] = synced_df
+    st.rerun()
+
 
 raw_input_soil_df = st.session_state["bt_layers_df"].copy().reset_index(drop=True)
 full_soil_df = raw_input_soil_df.copy()
@@ -543,8 +555,9 @@ elif work_mode == "Mode 2: Field Uplift Test Comparison & Verification":
             active_tt_df = pd.DataFrame({"Depth z (m)": sub_st["z_num"], "Measured Disp (mm)": sub_st["disp_num"]}).dropna().reset_index(drop=True)
     else:
         st.session_state["bt_clean_multi_sensors"] = pd.DataFrame()
-if len(layers_df) > 0:
-    W_wall_total = gamma_wall * (B_w * L_w) * H_wall
+@st.cache_data(show_spinner=False)
+def compute_barrette_tension_curve(layers_df, E, B_w, L_w, gamma_wall, T_max_user):
+    W_wall_total = gamma_wall * (B_w * L_w) * float(layers_df["Bottom Depth (m)"].iloc[-1])
     T_lim_zero_base = find_max_uplift_zero_base_disp(layers_df, E, B_w, L_w, gamma_wall)
 
     T0_list, w0_tot_list, w0_el_list, w0_fr_list = [], [], [], []
@@ -571,6 +584,21 @@ if len(layers_df) > 0:
                 last_w_mm = w_curr_mm
             if t_curr >= T_max_user:
                 break
+
+    T_ult_est = max(T0_list) if len(T0_list) > 0 else W_wall_total
+    return W_wall_total, T_lim_zero_base, T_ult_est, T0_list, w0_tot_list, w0_el_list, w0_fr_list
+
+if len(layers_df) > 0:
+    (
+        W_wall_total,
+        T_lim_zero_base,
+        T_ult_est,
+        T0_list,
+        w0_tot_list,
+        w0_el_list,
+        w0_fr_list,
+    ) = compute_barrette_tension_curve(layers_df, E, B_w, L_w, gamma_wall, T_max_user)
+
 
     T_ult_est = max(T0_list) if len(T0_list) > 0 else W_wall_total
     st.markdown("---")
