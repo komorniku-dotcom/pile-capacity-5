@@ -1,18 +1,22 @@
 import numpy as np
 import pandas as pd
- 
+
 # =========================================================================
 # CENTRAL INTERFACE DIRECT SHEAR LIBRARY (SOILS & ROCKS)
 # Anchored to sigma_n = 100 kPa direct shear curves: delta = arctan(tau / sigma_n)
 # =========================================================================
- 
+
 SOIL_COLORS = {
     "Fill": "#d5d8dc",
+    "Organic Soil / Peat": "#a04000",
     "Silt": "#d4efdf",
     "Marl": "#fcf3cf",
     "Loose Sand": "#f9e79f",
     "Dense Sand": "#f5b041",
+    "Soft Clay": "#f5b7b1",
+    "Medium Clay": "#e6b0aa",
     "Clay": "#d98880",
+    "Stiff Clay": "#cd6155",
     "Kurkar": "#d7bde2",
     "Sandstone": "#f0b27a",
     "Chalk": "#ebdef0",
@@ -28,13 +32,17 @@ MATERIAL_PROPS = {
     "Wood": {"E": 11000000, "gamma": 8.0},
     "HDPE Plastic": {"E": 1500000, "gamma": 9.5},
 }
- 
+
 # Tuple format: (delta_peak_deg, w_peak_mm, delta_res_deg, w_res_mm)
 INTERFACE_SHEAR_DB = {
     "Concrete": {
         "Dense Sand": (38.0, 2.5, 31.8, 12.0),
         "Loose Sand": (31.0, 3.5, 29.0, 10.0),
+        "Soft Clay": (14.5, 6.0, 11.0, 14.0),
+        "Medium Clay": (20.0, 5.0, 15.5, 12.0),
         "Clay": (25.6, 5.0, 20.8, 12.0),
+        "Stiff Clay": (28.5, 3.5, 22.0, 10.0),
+        "Organic Soil / Peat": (11.5, 7.5, 9.0, 16.0),
         "Marl": (29.5, 3.5, 23.0, 10.0),
         "Silt": (27.5, 4.0, 23.5, 10.0),
         "Fill": (25.0, 4.0, 24.0, 9.0),
@@ -48,7 +56,11 @@ INTERFACE_SHEAR_DB = {
     "Rough Steel": {
         "Dense Sand": (31.8, 2.5, 27.5, 12.0),
         "Loose Sand": (26.5, 3.5, 24.5, 10.0),
+        "Soft Clay": (11.5, 5.5, 9.0, 14.0),
+        "Medium Clay": (16.0, 4.8, 12.5, 12.0),
         "Clay": (19.8, 4.5, 16.2, 12.0),
+        "Stiff Clay": (22.5, 3.2, 17.5, 10.0),
+        "Organic Soil / Peat": (9.5, 7.0, 7.5, 16.0),
         "Marl": (23.5, 3.5, 19.0, 10.0),
         "Silt": (22.0, 4.0, 18.5, 10.0),
         "Fill": (20.5, 4.0, 19.0, 9.0),
@@ -62,7 +74,11 @@ INTERFACE_SHEAR_DB = {
     "Smooth Steel": {
         "Dense Sand": (23.7, 1.5, 21.8, 12.0),
         "Loose Sand": (20.5, 2.0, 19.5, 10.0),
+        "Soft Clay": (11.0, 5.0, 8.8, 14.0),
+        "Medium Clay": (15.5, 4.5, 12.2, 12.0),
         "Clay": (19.8, 4.5, 16.2, 12.0),
+        "Stiff Clay": (21.5, 3.0, 17.0, 10.0),
+        "Organic Soil / Peat": (9.0, 6.5, 7.0, 16.0),
         "Marl": (19.0, 2.5, 16.5, 10.0),
         "Silt": (18.5, 2.5, 16.5, 10.0),
         "Fill": (17.5, 3.0, 16.5, 9.0),
@@ -76,7 +92,11 @@ INTERFACE_SHEAR_DB = {
     "Wood": {
         "Dense Sand": (34.2, 3.0, 29.2, 12.0),
         "Loose Sand": (28.5, 3.8, 26.5, 10.0),
+        "Soft Clay": (13.5, 6.5, 10.5, 14.0),
+        "Medium Clay": (18.5, 5.5, 14.5, 12.0),
         "Clay": (23.3, 5.5, 19.3, 12.0),
+        "Stiff Clay": (26.0, 4.0, 20.5, 10.0),
+        "Organic Soil / Peat": (10.5, 8.0, 8.2, 16.0),
         "Marl": (26.5, 4.0, 21.5, 10.0),
         "Silt": (25.0, 4.2, 21.5, 10.0),
         "Fill": (23.0, 4.5, 21.5, 9.0),
@@ -90,7 +110,11 @@ INTERFACE_SHEAR_DB = {
     "HDPE Plastic": {
         "Dense Sand": (18.8, 1.5, 17.2, 12.0),
         "Loose Sand": (16.5, 2.0, 15.5, 10.0),
+        "Soft Clay": (9.5, 5.0, 7.5, 14.0),
+        "Medium Clay": (12.0, 4.5, 10.0, 12.0),
         "Clay": (14.6, 4.0, 12.4, 12.0),
+        "Stiff Clay": (16.5, 3.0, 13.5, 10.0),
+        "Organic Soil / Peat": (7.5, 6.0, 6.0, 16.0),
         "Marl": (15.5, 2.5, 13.5, 10.0),
         "Silt": (15.0, 2.5, 13.5, 10.0),
         "Fill": (14.0, 3.0, 13.0, 9.0),
@@ -156,9 +180,13 @@ def build_layered_profile_df(preset_name, material_name):
     stress_map = {
         "Dense Sand": (80.0, 10.0),
         "Loose Sand": (50.0, 5.0),
+        "Soft Clay": (30.0, 3.0),
+        "Medium Clay": (55.0, 5.0),
+        "Clay": (60.0, 5.0),
+        "Stiff Clay": (110.0, 10.0),
+        "Organic Soil / Peat": (20.0, 2.0),
         "Marl": (75.0, 8.0),
         "Silt": (55.0, 6.0),
-        "Clay": (60.0, 5.0),
         "Chalk": (200.0, 25.0),
         "Soft Limestone": (350.0, 40.0),
         "Hard Limestone / Dolomite": (600.0, 60.0),
@@ -170,9 +198,6 @@ def build_layered_profile_df(preset_name, material_name):
         for i in range(10)
     )
     return pd.DataFrame.from_records(rows, columns=cols)
-import io
-import pandas as pd
-import streamlit as st
 
 
 def render_shared_soil_toolbar(
