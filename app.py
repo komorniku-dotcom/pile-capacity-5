@@ -1207,7 +1207,10 @@ if len(layers_df) > 0:
             field_p_list = sorted(clean_ms_df["P0_num"].unique().tolist())
             step_loads = np.array([0.0] + [p for p in field_p_list if p > 0.0], dtype=float)
         else:
-            step_loads = np.linspace(0.0, sim_max_load, 11)
+            max_cap_available = max(P0_list) if len(P0_list) > 0 else sim_max_load
+            effective_max_sim = min(float(sim_max_load), float(max_cap_available))
+            step_loads = np.linspace(0.0, effective_max_sim, 11)
+
 
         sim_records = []
         step_profiles = []
