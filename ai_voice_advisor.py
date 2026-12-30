@@ -91,7 +91,7 @@ def slice_layers_to_length(raw_layers_df, L_elem, max_dz=1.0):
             rows.append(sub_row)
     return pd.DataFrame(rows).reset_index(drop=True)
 
-
+@st.cache_data(show_spinner=False)
 def evaluate_candidate_foundation(
     layers_df, elem_type, load_dir, mat_name, D_or_B, L_elem,
     B_barrette=2.0, t_wall_m=0.02, q_ult=4500.0, k_base=200000.0,
@@ -351,6 +351,15 @@ def parse_engineering_prompt(prompt_text, is_us_mode=False):
         parsed["soil_preset"] = "Marl"
     elif any(k in txt for k in ("silt", "טין", "סילט", "طمي", "супесь", "limon", "limo", "schluff")):
         parsed["soil_preset"] = "Silt"
+    elif any(k in txt for k in ("organic", "peat", "אורגנית", "כבול", "عضوية", "торф", "tourbe", "turba", "torf")):
+        parsed["soil_preset"] = "Organic Soil / Peat"
+    elif any(k in txt for k in ("soft clay", "חרסית רכה", "طين لين", "мягкая глина", "argile molle", "arcilla blanda", "weicher ton")):
+        parsed["soil_preset"] = "Soft Clay"
+    elif any(k in txt for k in ("medium clay", "חרסית בינונית", "طين متوسط", "средняя глина")):
+        parsed["soil_preset"] = "Medium Clay"
+    elif any(k in txt for k in ("stiff clay", "חרסית קשה", "طين صلب", "твердая глина", "argile raide", "arcilla rígida", "steifer ton")):
+        parsed["soil_preset"] = "Stiff Clay"
+
     elif any(k in txt for k in ("clay", "חרסית", "طين", "глина", "argile", "arcilla", "tonboden")):
         parsed["soil_preset"] = "Clay"
     elif any(k in txt for k in ("rock", "סלע", "صخر", "скала", "roche", "roca", "fels")):
@@ -577,8 +586,62 @@ if "ai_layers_df" not in st.session_state or st.session_state.get("ai_preset_key
 
 render_shared_soil_toolbar("ai_layers_df", mat_name, project_prefix="ai")
 
-edited_soil_df = st.data_editor(st.session_state["ai_layers_df"], num_rows="dynamic", use_container_width=True, hide_index=True)
-st.session_state["ai_layers_df"] = edited_soil_df
+def _sync_ai_soil_df(df, prev_df, material_name):
+    df = df.copy().reset_index(drop=True)
+    if len(df) == 0:
+        return df
+    th = pd.to_numeric(df["Layer Thickness (m)"], errors="coerce").fillna(1.0).clip(lower=0.05)
+    df["Layer Thickness (m)"] = th.round(3)
+    df["Bottom Depth (m)"] = th.cumsum().round(3)
+    for i in range(len(df)):
+        new_soil = str(df.at[i, "Soil Type"]).strip()
+        if not new_soil or new_soil in ("None", "nan"):
+            new_soil = "Dense Sand"
+            df.at[i, "Soil Type"] = new_soil
+        is_new_row = prev_df is None or i >= len(prev_df)
+        is_changed = (not is_new_row) and (new_soil != str(prev_df.at[i, "Soil Type"]).strip())
+        if is_new_row or is_changed:
+            dp, wp, dr, wr = get_interface_params(material_name, new_soil)
+            df.at[i, "Peak Friction δ_peak (°)"] = dp
+            df.at[i, "Peak Disp w_peak (mm)"] = wp
+            df.at[i, "Residual Friction δ_res (°)"] = dr
+            df.at[i, "Residual Disp w_res (mm)"] = wr
+    return df
+
+st.caption("Edit soil layers freely below — the advisor pauses until you click 'Apply Soil Profile & Update Parameters'.")
+
+with st.form("ai_soil_profile_form", clear_on_submit=False):
+    edited_soil_df = st.data_editor(
+        st.session_state["ai_layers_df"],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="ai_soil_editor",
+        column_config={
+            "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
+            "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
+            "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
+        },
+    )
+    apply_ai_soil_btn = st.form_submit_button(
+        "Apply Soil Profile & Update Parameters",
+        type="primary",
+        use_container_width=True,
+    )
+
+if apply_ai_soil_btn and len(edited_soil_df) > 0:
+    cleaned_ai = edited_soil_df.copy()
+    cleaned_ai["Layer Thickness (m)"] = pd.to_numeric(cleaned_ai["Layer Thickness (m)"], errors="coerce").fillna(1.0)
+    cleaned_ai["Soil Type"] = cleaned_ai["Soil Type"].fillna("Dense Sand")
+    cleaned_ai["Initial Pressuremeter σ'h (kPa)"] = pd.to_numeric(cleaned_ai["Initial Pressuremeter σ'h (kPa)"], errors="coerce").fillna(100.0)
+    cleaned_ai["Peak Friction δ_peak (°)"] = pd.to_numeric(cleaned_ai["Peak Friction δ_peak (°)"], errors="coerce").fillna(30.0)
+    cleaned_ai["Peak Disp w_peak (mm)"] = pd.to_numeric(cleaned_ai["Peak Disp w_peak (mm)"], errors="coerce").fillna(3.0)
+    cleaned_ai["Residual Friction δ_res (°)"] = pd.to_numeric(cleaned_ai["Residual Friction δ_res (°)"], errors="coerce").fillna(25.0)
+    cleaned_ai["Residual Disp w_res (mm)"] = pd.to_numeric(cleaned_ai["Residual Disp w_res (mm)"], errors="coerce").fillna(8.0)
+    st.session_state["ai_layers_df"] = _sync_ai_soil_df(cleaned_ai, st.session_state["ai_layers_df"], mat_name)
+    st.rerun()
+
+edited_soil_df = st.session_state["ai_layers_df"].copy()
 
 eff_soil_df = edited_soil_df.copy().reset_index(drop=True)
 if "Total Pressure" in pm_mode and len(eff_soil_df) > 0:
