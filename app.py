@@ -231,7 +231,7 @@ def run_pile_model_partial_load(layers_df, E, D, target_P0):
         state_seg,
     )
 
-
+@st.cache_data(show_spinner=False)
 def find_max_friction_load_zero_base(layers_df, E, D):
     U = np.pi * D
     depths = [0.0] + layers_df["Bottom Depth (m)"].tolist()
@@ -997,7 +997,8 @@ else:
             st.rerun()
 
 
-if len(layers_df) > 0:
+@st.cache_data(show_spinner=False)
+def compute_load_settlement_curve(layers_df, E, D, P_max_user, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table):
     F_fric_at_zero_base = find_max_friction_load_zero_base(layers_df, E, D)
     P0_list, w0_tot_list, w0_el_list, w0_fr_list, Pbase_list, cum_fric_list = [], [], [], [], [], []
     partial_loads = []
@@ -1035,7 +1036,22 @@ if len(layers_df) > 0:
             if p_curr >= P_max_user:
                 break
 
-    st.markdown("---")
+    return F_fric_at_zero_base, P0_list, w0_tot_list, w0_el_list, w0_fr_list, Pbase_list, cum_fric_list
+
+
+if len(layers_df) > 0:
+    (
+        F_fric_at_zero_base,
+        P0_list,
+        w0_tot_list,
+        w0_el_list,
+        w0_fr_list,
+        Pbase_list,
+        cum_fric_list,
+    ) = compute_load_settlement_curve(
+        layers_df, E, D, P_max_user, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table
+    )
+
     st.subheader("2. Interactive Load Evaluation & Simulation Results")
 
     target_P0 = st.slider(
@@ -1134,7 +1150,8 @@ if len(layers_df) > 0:
 
     ax_a.axhline(F_fric_at_zero_base, color="green", linestyle=":", label=f"Friction Limit q_base=0 ({F_fric_at_zero_base:.0f} kN)")
     ax_a.scatter([w0_tot_eval], [p0_eval], color="red", s=80, zorder=6, label="Current Evaluation Point")
-    ax_a.set_ylim(0, P_max_user * 1.05)
+    max_p_field_y = float(clean_field["Measured Head Load P0 (kN)"].max()) if len(clean_field) > 0 else 0.0
+    ax_a.set_ylim(0, max(P_max_user * 1.05, max_p_field_y * 1.08))
     max_w_field_x = float(clean_field["Measured Head Settlement w0 (mm)"].max()) if len(clean_field) > 0 else 0.0
     max_w_curve_x = max([w for p, w in zip(P0_list, w0_tot_list) if p <= P_max_user], default=50.0)
     auto_x_lim = max(50.0, max_w_field_x * 1.15, w0_tot_eval * 1.15, min(max_w_curve_x * 1.1, 250.0))
