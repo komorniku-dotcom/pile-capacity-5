@@ -1278,7 +1278,8 @@ if len(layers_df) > 0:
         max_w_f = float(clean_field["Measured Head Settlement w0 (mm)"].max()) if len(clean_field) > 0 else 0.0
         max_y_10 = max(max_w_v * 1.25, max_w_f * 1.15, 25.0)
         ax_10.set_ylim(max_y_10, 0)
-        ax_10.set_xlim(0, max(float(sim_10_df["Achieved Load P0 (kN)"].max()) * 1.15, 200.0))
+        max_p_f = float(clean_field["Measured Head Load P0 (kN)"].max()) if len(clean_field) > 0 else 0.0
+        ax_10.set_xlim(0, max(float(sim_10_df["Achieved Load P0 (kN)"].max()) * 1.15, max_p_f * 1.12, 200.0))
         ax_10.set_xlabel("Pile Head Load P0 (kN)", fontsize=10.5, fontweight="bold", fontname="Times New Roman")
         ax_10.set_ylabel("Pile Head Settlement w0 (mm)", fontsize=10.5, fontweight="bold", fontname="Times New Roman")
         ax_10.set_title("Multi-Stage Simulated Load Test vs. Field Data", fontsize=12, fontweight="bold", fontname="Times New Roman")
