@@ -198,7 +198,9 @@ def build_layered_profile_df(preset_name, material_name):
         for i in range(10)
     )
     return pd.DataFrame.from_records(rows, columns=cols)
-
+import io
+import pandas as pd
+import streamlit as st
 
 def render_shared_soil_toolbar(
     local_df_key: str,
