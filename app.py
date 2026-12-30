@@ -1216,10 +1216,10 @@ if len(layers_df) > 0:
         step_profiles = []
 
         for step_idx, p_req in enumerate(step_loads):
-            if p_req <= F_fric_at_zero_base:
-                res_s = run_pile_model_partial_load(layers_df, E, D, p_req)
+            if p_req <= F_fric_at_zero_base + 0.05:
+                res_s = run_pile_model_partial_load(layers_df, E, D, min(p_req, F_fric_at_zero_base))
             else:
-                low_wb, high_wb = 0.0, 0.5
+                low_wb, high_wb = 0.0, 0.15
                 for _ in range(45):
                     mid_wb = 0.5 * (low_wb + high_wb)
                     res_tmp = run_pile_model_from_base(
