@@ -334,10 +334,9 @@ gwt_depth_m = 9999.0
 if "Total Pressure" in pm_input_mode:
     gwt_depth_m = st.sidebar.number_input("Groundwater Table Depth z_GWT (m):", min_value=0.0, max_value=200.0, step=0.5, key="bc_gwt_depth")
 
-preset_key = f"{wall_mat}_{soil_preset}"
-if "bc_layers_df" not in st.session_state or st.session_state.get("bc_preset_key") != preset_key:
+if "bc_layers_df" not in st.session_state:
     st.session_state["bc_layers_df"] = build_layered_profile_df(soil_preset, wall_mat)
-    st.session_state["bc_preset_key"] = preset_key
+
 
 st.sidebar.markdown("---")
 st.sidebar.header("2. Load Range & Base Resistance")
@@ -399,17 +398,26 @@ with btn_c3:
 
 st.caption(f"Barrette Section: B = {B_w:.2f} m × Lw = {L_w:.2f} m (A = {B_w*L_w:.2f} m², U = {2*(B_w+L_w):.2f} m) | Embedded Depth H = {H_wall:.2f} m. Edit layers freely below — the model pauses until you click 'Apply Soil Profile & Run Analysis'.")
 
+ed_ver = st.session_state.get("bc_editor_ver", 0)
+table_height_px = max(220, int(36 * (len(st.session_state["bc_layers_df"]) + 2)))
 with st.form("bc_soil_profile_form", clear_on_submit=False):
     edited_df = st.data_editor(
         st.session_state["bc_layers_df"],
         num_rows="dynamic",
         use_container_width=True,
         hide_index=True,
-        key="bc_soil_editor",
+        height=table_height_px,
+        key=f"bc_soil_editor_{ed_ver}",
         column_config={
-            "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
-            "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
-            "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
+            "Layer Thickness (m)": st.column_config.NumberColumn(
+                "Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True
+            ),
+            "Bottom Depth (m)": st.column_config.NumberColumn(
+                "Bottom Depth (m)", format="%.2f", disabled=True
+            ),
+            "Soil Type": st.column_config.SelectboxColumn(
+                "Soil Type", options=list(SOIL_COLORS.keys()), required=True
+            ),
         },
     )
     apply_soil_btn = st.form_submit_button(
@@ -417,6 +425,7 @@ with st.form("bc_soil_profile_form", clear_on_submit=False):
         type="primary",
         use_container_width=True,
     )
+
 
 if apply_soil_btn and len(edited_df) > 0:
     cleaned_edit = edited_df.copy()
@@ -564,35 +573,75 @@ else:
                         err_sq += (w_pred - wm) ** 2
                     return float(np.sqrt(err_sq / len(p_meas)))
 
-                best_err, best_lam_s, best_lam_b = 1e18, 1.0, 1.0
-                b_grid = np.linspace(0.5, 2.5, 6) if cal_base_opt else [1.0]
-                for ls in np.linspace(0.5, 3.5, 9):
+                f_lim_1 = find_max_friction_load_zero_base(test_layers_ba, E, B_test_ba, Lw_test_ba)
+                best_err = _score_bc(1.0, 1.0, f_lim_1)
+                best_lam_s, best_lam_b = 1.0, 1.0
+                b_grid = [0.6, 0.8, 1.0, 1.25, 1.6, 2.2] if cal_base_opt else [1.0]
+                for ls in [0.6, 0.8, 1.0, 1.25, 1.6, 2.2, 3.0]:
                     df_s = test_layers_ba.copy()
                     df_s["Initial Pressuremeter σ'h (kPa)"] = base_sig_orig * ls
                     f_lim_s = find_max_friction_load_zero_base(df_s, E, B_test_ba, Lw_test_ba)
                     for lb in b_grid:
                         ev = _score_bc(float(ls), float(lb), f_lim_s)
-                        if ev < best_err:
+                        if ev < best_err - 1e-4:
                             best_err, best_lam_s, best_lam_b = ev, float(ls), float(lb)
 
                 cal_full_df = full_soil_df.copy()
-                cal_full_df["Initial Pressuremeter σ'h (kPa)"] = (cal_full_df["Initial Pressuremeter σ'h (kPa)"] * best_lam_s).round(1)
-                st.session_state["bc_ba_result"] = {"lam_s": best_lam_s, "lam_b": best_lam_b, "rmse": best_err, "cal_df": cal_full_df, "B_test": B_test_ba, "Lw_test": Lw_test_ba, "H_test": H_test_ba}
+                cal_full_df["Initial Pressuremeter σ'h (kPa)"] = (
+                    cal_full_df["Initial Pressuremeter σ'h (kPa)"] * best_lam_s
+                ).round(1)
+                st.session_state["bc_ba_result"] = {
+                    "lam_s": best_lam_s,
+                    "lam_b": best_lam_b,
+                    "rmse": best_err,
+                    "cal_df": cal_full_df,
+                    "B_test": B_test_ba,
+                    "Lw_test": Lw_test_ba,
+                    "H_test": H_test_ba,
+                }
 
     if "bc_ba_result" in st.session_state:
         ba_res = st.session_state["bc_ba_result"]
-        st.success(f"Back-Analysis Complete ({ba_res['B_test']}m×{ba_res['Lw_test']}m, H={ba_res['H_test']}m): λ_σ = {ba_res['lam_s']:.3f} | λ_base = {ba_res['lam_b']:.3f} | RMSE = {ba_res['rmse']:.2f} mm")
+        st.success(
+            f"Back-Analysis Complete ({ba_res['B_test']}m×{ba_res['Lw_test']}m, H={ba_res['H_test']}m): "
+            f"λ_σ = {ba_res['lam_s']:.3f} | λ_base = {ba_res['lam_b']:.3f} | RMSE = {ba_res['rmse']:.2f} mm"
+        )
         st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
-        if st.button("Save & Apply Calibrated Site Profile to Active Design"):
-            st.session_state["bc_layers_df"] = ba_res["cal_df"].copy()
-            lb_val = ba_res["lam_b"]
-            st.session_state["pending_loaded_sidebar"] = {
-                "bc_q_ult": round(float(st.session_state["bc_q_ult"]) * lb_val, 1),
-                "bc_k_init": round(float(st.session_state["bc_k_init"]) * lb_val, 1),
-                "bc_B_parab": round(float(st.session_state["bc_B_parab"]) * lb_val, 1),
-                "bc_pm_mode": "Effective Stress σ'h (kPa) — GWT Already Deducted",
-            }
-            st.rerun()
+        ba_btn_c1, ba_btn_c2 = st.columns(2)
+        with ba_btn_c1:
+            if st.button("Save & Apply Calibrated Site Profile (Shaft + Base)", type="primary", use_container_width=True):
+                if "bc_ba_backup_state" not in st.session_state:
+                    st.session_state["bc_ba_backup_state"] = {
+                        "layers_df": st.session_state["bc_layers_df"].copy(),
+                        "q_ult": float(st.session_state.get("bc_q_ult", 3500.0)),
+                        "k_init": float(st.session_state.get("bc_k_init", 150000.0)),
+                        "B_parab": float(st.session_state.get("bc_B_parab", 6000.0)),
+                        "pm_mode": str(st.session_state.get("bc_pm_mode", "Effective Stress σ'h (kPa) — GWT Already Deducted")),
+                    }
+                lb_val = float(ba_res["lam_b"])
+                st.session_state["bc_layers_df"] = ba_res["cal_df"].copy()
+                st.session_state["bc_editor_ver"] = st.session_state.get("bc_editor_ver", 0) + 1
+                st.session_state["pending_loaded_sidebar"] = {
+                    "bc_q_ult": round(float(st.session_state.get("bc_q_ult", 3500.0)) * lb_val, 1),
+                    "bc_k_init": round(float(st.session_state.get("bc_k_init", 150000.0)) * lb_val, 1),
+                    "bc_B_parab": round(float(st.session_state.get("bc_B_parab", 6000.0)) * lb_val, 1),
+                    "bc_pm_mode": "Effective Stress σ'h (kPa) — GWT Already Deducted",
+                }
+                st.rerun()
+        with ba_btn_c2:
+            if "bc_ba_backup_state" in st.session_state:
+                if st.button("Undo Calibration (Restore Original Profile)", use_container_width=True):
+                    bk = st.session_state.pop("bc_ba_backup_state")
+                    st.session_state["bc_layers_df"] = bk["layers_df"].copy()
+                    st.session_state["bc_editor_ver"] = st.session_state.get("bc_editor_ver", 0) + 1
+                    st.session_state["pending_loaded_sidebar"] = {
+                        "bc_q_ult": bk["q_ult"],
+                        "bc_k_init": bk["k_init"],
+                        "bc_B_parab": bk["B_parab"],
+                        "bc_pm_mode": bk["pm_mode"],
+                    }
+                    st.rerun()
+
 
 @st.cache_data(show_spinner=False)
 def compute_barrette_comp_curve(layers_df, E, B_w, L_w, P_max_user, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table):
