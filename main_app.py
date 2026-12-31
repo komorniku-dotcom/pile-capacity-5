@@ -35,20 +35,19 @@ pages = {
         st.Page("hollow_tension_pile.py", title="4. Hollow Pile - Tension & Plug"),
         st.Page("hollow_constricted_compression.py", title="5. Hollow Pile - Partial Constriction"),
         st.Page("hollow_mid_plug_compression.py", title="6. Hollow Pile - Mid-Depth Plug & Soft Soil Intrusion"),
-    ],
     "Special Soil Conditions": [
         st.Page("swelling_clay_pile.py", title="7. Pile in Swelling Clays"),
-        st.Page("Negative_Skin_Friction.py", title="12. Negative Skin Friction (Downdrag)"),
-
+        st.Page("Negative_Skin_Friction.py", title="8. Negative Skin Friction (Downdrag)"),
     ],
     "Slurry Walls & Barrettes": [
-        st.Page("barrette_compression.py", title="8. Barrette / Slurry Wall - Compression"),
-        st.Page("barrette_tension.py", title="9. Barrette / Slurry Wall - Tension / Uplift"),
+        st.Page("barrette_compression.py", title="9. Barrette / Slurry Wall - Compression"),
+        st.Page("barrette_tension.py", title="10. Barrette / Slurry Wall - Tension / Uplift"),
     ],
-       "Design Optimization & Comparison": [
-        st.Page("alternatives_sensitivity.py", title="10. Alternatives & Sensitivity Sweep"),
-        st.Page("ai_voice_advisor.py", title="11. AI Voice & Design Advisor"),
+    "Design Optimization & Comparison": [
+        st.Page("alternatives_sensitivity.py", title="11. Alternatives & Sensitivity Sweep"),
+        st.Page("ai_voice_advisor.py", title="12. AI Voice & Design Advisor"),
     ],
+
 
 }
 
