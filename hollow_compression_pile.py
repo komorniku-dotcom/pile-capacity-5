@@ -499,10 +499,8 @@ if st.sidebar.checkbox("Show Model Theory & Manual", value=False, key="hc_help_c
         unsafe_allow_html=True,
     )
 
-preset_key = f"{pile_mat}_{soil_preset}"
-if "hc_layers_df" not in st.session_state or st.session_state.get("hc_preset_key") != preset_key:
+if "hc_layers_df" not in st.session_state:
     st.session_state["hc_layers_df"] = build_layered_profile_df(soil_preset, pile_mat)
-    st.session_state["hc_preset_key"] = preset_key
 
 st.sidebar.markdown("---")
 st.sidebar.header("3. Base Bearing & Load Range")
@@ -556,17 +554,26 @@ with btn_c3:
 
 st.caption(f"Operator-set Pile Length L = {L_pile:.2f} m. Edit layers freely below — the model pauses until you click 'Apply Soil Profile & Run Analysis'.")
 
+ed_ver = st.session_state.get("hc_editor_ver", 0)
+table_height_px = max(220, int(36 * (len(st.session_state["hc_layers_df"]) + 2)))
 with st.form("hc_soil_profile_form", clear_on_submit=False):
     edited_df = st.data_editor(
         st.session_state["hc_layers_df"],
         num_rows="dynamic",
         use_container_width=True,
         hide_index=True,
-        key="hc_soil_editor",
+        height=table_height_px,
+        key=f"hc_soil_editor_{ed_ver}",
         column_config={
-            "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
-            "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
-            "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
+            "Layer Thickness (m)": st.column_config.NumberColumn(
+                "Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True
+            ),
+            "Bottom Depth (m)": st.column_config.NumberColumn(
+                "Bottom Depth (m)", format="%.2f", disabled=True
+            ),
+            "Soil Type": st.column_config.SelectboxColumn(
+                "Soil Type", options=list(SOIL_COLORS.keys()), required=True
+            ),
         },
     )
     apply_soil_btn = st.form_submit_button(
@@ -574,6 +581,7 @@ with st.form("hc_soil_profile_form", clear_on_submit=False):
         type="primary",
         use_container_width=True,
     )
+
 
 if apply_soil_btn and len(edited_df) > 0:
     cleaned_edit = edited_df.copy()
@@ -822,23 +830,26 @@ else:
                         err_sq += (w_pred - wm) ** 2
                     return float(np.sqrt(err_sq / len(p_meas)))
 
-                best_err, best_lam_s, best_lam_b = 1e18, 1.0, 1.0
-                b_coarse = np.linspace(0.5, 2.5, 6) if cal_base_opt else [1.0]
-                for ls in np.linspace(0.5, 4.0, 9):
+                best_err = _score_hc(1.0, 1.0)
+                best_lam_s, best_lam_b = 1.0, 1.0
+                b_coarse = [0.6, 0.8, 1.0, 1.25, 1.6, 2.2] if cal_base_opt else [1.0]
+                for ls in [0.6, 0.8, 1.0, 1.25, 1.6, 2.2, 3.0]:
                     for lb in b_coarse:
                         ev = _score_hc(float(ls), float(lb))
-                        if ev < best_err:
+                        if ev < best_err - 1e-4:
                             best_err, best_lam_s, best_lam_b = ev, float(ls), float(lb)
 
-                b_fine = np.linspace(max(0.3, best_lam_b - 0.25), best_lam_b + 0.25, 5) if cal_base_opt else [1.0]
-                for ls in np.linspace(max(0.3, best_lam_s - 0.35), best_lam_s + 0.35, 6):
+                b_fine = np.linspace(max(0.3, best_lam_b - 0.15), best_lam_b + 0.15, 5) if cal_base_opt else [1.0]
+                for ls in np.linspace(max(0.3, best_lam_s - 0.15), best_lam_s + 0.15, 5):
                     for lb in b_fine:
                         ev = _score_hc(float(ls), float(lb))
-                        if ev < best_err:
+                        if ev < best_err - 1e-4:
                             best_err, best_lam_s, best_lam_b = ev, float(ls), float(lb)
 
                 cal_full_df = full_soil_df.copy()
-                cal_full_df["Initial Pressuremeter σ'h (kPa)"] = (cal_full_df["Initial Pressuremeter σ'h (kPa)"] * best_lam_s).round(1)
+                cal_full_df["Initial Pressuremeter σ'h (kPa)"] = (
+                    cal_full_df["Initial Pressuremeter σ'h (kPa)"] * best_lam_s
+                ).round(1)
                 st.session_state["hc_ba_result"] = {
                     "lam_s": best_lam_s,
                     "lam_b": best_lam_b,
@@ -857,15 +868,38 @@ else:
             f"Fit RMSE = {ba_res['rmse']:.2f} mm"
         )
         st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
-        if st.button("Save & Apply Calibrated Site Profile (Shaft + Base) to Active Design"):
-            st.session_state["hc_layers_df"] = ba_res["cal_df"].copy()
-            lb_val = ba_res["lam_b"]
-            st.session_state["pending_loaded_sidebar"] = {
-                "hc_q_ult": round(float(st.session_state["hc_q_ult"]) * lb_val, 1),
-                "hc_k_base": round(float(st.session_state["hc_k_base"]) * lb_val, 1),
-                "hc_pm_mode": "Effective Stress σ'h (kPa) — GWT Already Deducted",
-            }
-            st.rerun()
+        ba_btn_c1, ba_btn_c2 = st.columns(2)
+        with ba_btn_c1:
+            if st.button("Save & Apply Calibrated Site Profile (Shaft + Base)", type="primary", use_container_width=True):
+                if "hc_ba_backup_state" not in st.session_state:
+                    st.session_state["hc_ba_backup_state"] = {
+                        "layers_df": st.session_state["hc_layers_df"].copy(),
+                        "q_ult": float(st.session_state.get("hc_q_ult", 6000.0)),
+                        "k_base": float(st.session_state.get("hc_k_base", 250000.0)),
+                        "pm_mode": str(st.session_state.get("hc_pm_mode", "Effective Stress σ'h (kPa) — GWT Already Deducted")),
+                    }
+                lb_val = float(ba_res["lam_b"])
+                st.session_state["hc_layers_df"] = ba_res["cal_df"].copy()
+                st.session_state["hc_editor_ver"] = st.session_state.get("hc_editor_ver", 0) + 1
+                st.session_state["pending_loaded_sidebar"] = {
+                    "hc_q_ult": round(float(st.session_state.get("hc_q_ult", 6000.0)) * lb_val, 1),
+                    "hc_k_base": round(float(st.session_state.get("hc_k_base", 250000.0)) * lb_val, 1),
+                    "hc_pm_mode": "Effective Stress σ'h (kPa) — GWT Already Deducted",
+                }
+                st.rerun()
+        with ba_btn_c2:
+            if "hc_ba_backup_state" in st.session_state:
+                if st.button("Undo Calibration (Restore Original Profile)", use_container_width=True):
+                    bk = st.session_state.pop("hc_ba_backup_state")
+                    st.session_state["hc_layers_df"] = bk["layers_df"].copy()
+                    st.session_state["hc_editor_ver"] = st.session_state.get("hc_editor_ver", 0) + 1
+                    st.session_state["pending_loaded_sidebar"] = {
+                        "hc_q_ult": bk["q_ult"],
+                        "hc_k_base": bk["k_base"],
+                        "hc_pm_mode": bk["pm_mode"],
+                    }
+                    st.rerun()
+
 
 
 @st.cache_data(show_spinner=False)
