@@ -626,13 +626,16 @@ with btn_c3:
 
 st.caption(f"Operator-set Pile Length L = {L_pile:.2f} m. Edit layers freely below — the model pauses until you click 'Apply Soil Profile & Run Analysis'.")
 
+ed_ver = st.session_state.get("sc_editor_ver", 0)
+table_height_px = max(220, int(36 * (len(st.session_state["sc_layers_df"]) + 2)))
 with st.form("sc_soil_profile_form", clear_on_submit=False):
     edited_df = st.data_editor(
         st.session_state["sc_layers_df"],
         num_rows="dynamic",
         use_container_width=True,
         hide_index=True,
-        key="sc_soil_editor",
+        height=table_height_px,
+        key=f"sc_soil_editor_{ed_ver}",
         column_config={
             "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
             "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
@@ -998,16 +1001,41 @@ else:
             f"Fit RMSE = {ba_res['rmse']:.2f} mm"
         )
         st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
-        if st.button("Save & Apply Calibrated Site Profile (Shaft + Base) to Active Design"):
-            lb_val = float(ba_res["lam_b"])
-            st.session_state["sc_layers_df"] = ba_res["cal_df"].copy()
-            st.session_state["pending_loaded_sidebar"] = {
-                "sc_pm_mode": "Effective Stress σ'h (kPa) — GWT Already Deducted",
-                "sc_q_ult": round(float(st.session_state.get("sc_q_ult", 3500.0)) * lb_val, 1),
-                "sc_k_init": round(float(st.session_state.get("sc_k_init", 150000.0)) * lb_val, 1),
-                "sc_B_parab": round(float(st.session_state.get("sc_B_parab", 1500.0)) * lb_val, 1),
-            }
-            st.rerun()
+        ba_btn_c1, ba_btn_c2 = st.columns(2)
+        with ba_btn_c1:
+            if st.button("Save & Apply Calibrated Site Profile (Shaft + Base)", type="primary", use_container_width=True):
+                if "ba_backup_state" not in st.session_state:
+                    st.session_state["ba_backup_state"] = {
+                        "layers_df": st.session_state["sc_layers_df"].copy(),
+                        "q_ult": float(st.session_state.get("sc_q_ult", 3500.0)),
+                        "k_init": float(st.session_state.get("sc_k_init", 150000.0)),
+                        "B_parab": float(st.session_state.get("sc_B_parab", 1500.0)),
+                        "pm_mode": str(st.session_state.get("sc_pm_mode", "Effective Stress σ'h (kPa) — GWT Already Deducted")),
+                    }
+                lb_val = float(ba_res["lam_b"])
+                st.session_state["sc_layers_df"] = ba_res["cal_df"].copy()
+                st.session_state["sc_editor_ver"] = st.session_state.get("sc_editor_ver", 0) + 1
+                st.session_state["pending_loaded_sidebar"] = {
+                    "sc_pm_mode": "Effective Stress σ'h (kPa) — GWT Already Deducted",
+                    "sc_q_ult": round(float(st.session_state.get("sc_q_ult", 3500.0)) * lb_val, 1),
+                    "sc_k_init": round(float(st.session_state.get("sc_k_init", 150000.0)) * lb_val, 1),
+                    "sc_B_parab": round(float(st.session_state.get("sc_B_parab", 1500.0)) * lb_val, 1),
+                }
+                st.rerun()
+
+        with ba_btn_c2:
+            if "ba_backup_state" in st.session_state:
+                if st.button("Undo Calibration (Restore Original Profile)", use_container_width=True):
+                    bk = st.session_state.pop("ba_backup_state")
+                    st.session_state["sc_layers_df"] = bk["layers_df"].copy()
+                    st.session_state["sc_editor_ver"] = st.session_state.get("sc_editor_ver", 0) + 1
+                    st.session_state["pending_loaded_sidebar"] = {
+                        "sc_pm_mode": bk["pm_mode"],
+                        "sc_q_ult": bk["q_ult"],
+                        "sc_k_init": bk["k_init"],
+                        "sc_B_parab": bk["B_parab"],
+                    }
+                    st.rerun()
 
 
 
