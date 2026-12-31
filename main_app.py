@@ -38,6 +38,8 @@ pages = {
     ],
     "Special Soil Conditions": [
         st.Page("swelling_clay_pile.py", title="7. Pile in Swelling Clays"),
+        st.Page("Negative_Skin_Friction.py", title="12. Negative Skin Friction (Downdrag)"),
+
     ],
     "Slurry Walls & Barrettes": [
         st.Page("barrette_compression.py", title="8. Barrette / Slurry Wall - Compression"),
