@@ -944,19 +944,20 @@ else:
                 err_sq += (w_pred - wm) ** 2
             return float(np.sqrt(err_sq / len(p_meas)))
 
-        best_err, best_lam_s, best_lam_b = 1e18, 1.0, 1.0
-        b_coarse = np.linspace(0.6, 2.2, 3) if cal_base_opt else [1.0]
-        for ls in np.linspace(0.6, 3.0, 5):
+        best_err = _score_app(1.0, 1.0)
+        best_lam_s, best_lam_b = 1.0, 1.0
+        b_coarse = [0.6, 0.8, 1.0, 1.25, 1.6, 2.2] if cal_base_opt else [1.0]
+        for ls in [0.6, 0.8, 1.0, 1.25, 1.6, 2.2, 3.0]:
             for lb in b_coarse:
                 ev = _score_app(float(ls), float(lb))
-                if ev < best_err:
+                if ev < best_err - 1e-4:
                     best_err, best_lam_s, best_lam_b = ev, float(ls), float(lb)
 
-        b_fine = np.linspace(max(0.3, best_lam_b - 0.15), best_lam_b + 0.15, 3) if cal_base_opt else [1.0]
-        for ls in np.linspace(max(0.3, best_lam_s - 0.2), best_lam_s + 0.2, 4):
+        b_fine = np.linspace(max(0.3, best_lam_b - 0.15), best_lam_b + 0.15, 5) if cal_base_opt else [1.0]
+        for ls in np.linspace(max(0.3, best_lam_s - 0.15), best_lam_s + 0.15, 5):
             for lb in b_fine:
                 ev = _score_app(float(ls), float(lb))
-                if ev < best_err:
+                if ev < best_err - 1e-4:
                     best_err, best_lam_s, best_lam_b = ev, float(ls), float(lb)
 
         cal_full_df = full_soil_df.copy()
@@ -998,12 +999,16 @@ else:
         )
         st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
         if st.button("Save & Apply Calibrated Site Profile (Shaft + Base) to Active Design"):
+            lb_val = float(ba_res["lam_b"])
             st.session_state["sc_layers_df"] = ba_res["cal_df"].copy()
-            st.session_state["pending_ba_lam_b"] = float(ba_res["lam_b"])
             st.session_state["pending_loaded_sidebar"] = {
-                "sc_pm_mode": "Effective Stress σ'h (kPa) — GWT Already Deducted"
+                "sc_pm_mode": "Effective Stress σ'h (kPa) — GWT Already Deducted",
+                "sc_q_ult": round(float(st.session_state.get("sc_q_ult", 3500.0)) * lb_val, 1),
+                "sc_k_init": round(float(st.session_state.get("sc_k_init", 150000.0)) * lb_val, 1),
+                "sc_B_parab": round(float(st.session_state.get("sc_B_parab", 1500.0)) * lb_val, 1),
             }
             st.rerun()
+
 
 
 @st.cache_data(show_spinner=False)
