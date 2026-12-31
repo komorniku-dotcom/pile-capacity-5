@@ -1,5 +1,12 @@
+import base64
+import io
+import json
+import re
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import streamlit as st
+import streamlit.components.v1 as components
 
 # =========================================================================
 # CENTRAL INTERFACE DIRECT SHEAR LIBRARY (SOILS & ROCKS)
@@ -33,7 +40,6 @@ MATERIAL_PROPS = {
     "HDPE Plastic": {"E": 1500000, "gamma": 9.5},
 }
 
-# Tuple format: (delta_peak_deg, w_peak_mm, delta_res_deg, w_res_mm)
 INTERFACE_SHEAR_DB = {
     "Concrete": {
         "Dense Sand": (38.0, 2.5, 31.8, 12.0),
@@ -198,9 +204,118 @@ def build_layered_profile_df(preset_name, material_name):
         for i in range(10)
     )
     return pd.DataFrame.from_records(rows, columns=cols)
-import io
-import pandas as pd
-import streamlit as st
+def _parse_direct_shear_file(uploaded_file):
+    fname = uploaded_file.name.lower()
+    if fname.endswith(".csv"):
+        raw_sheets = {"Sheet1": pd.read_csv(uploaded_file, header=None)}
+    else:
+        xl = pd.ExcelFile(uploaded_file)
+        raw_sheets = {s: pd.read_excel(xl, sheet_name=s, header=None) for s in xl.sheet_names}
+
+    best_curves = []
+    for s_name, df_raw in raw_sheets.items():
+        if df_raw is None or df_raw.empty:
+            continue
+        for r_idx in range(min(40, len(df_raw))):
+            row_vals = [str(v).strip() if pd.notna(v) else "" for v in df_raw.iloc[r_idx].tolist()]
+            row_lower = [v.lower() for v in row_vals]
+
+            disp_cols = [
+                c for c, txt in enumerate(row_lower)
+                if any(k in txt for k in ("disp", "delta", "dl", "תזוזה"))
+            ]
+            tau_cols = [
+                c for c, txt in enumerate(row_lower)
+                if any(k in txt for k in ("shear", "tau", "גזירה"))
+            ]
+            if not disp_cols and len(row_lower) >= 2:
+                if "mm" in row_lower[0] and ("kpa" in row_lower[1] or "kg" in row_lower[1]):
+                    disp_cols = [0]
+                    tau_cols = [1]
+
+            if disp_cols and tau_cols:
+                for d_col in disp_cols:
+                    cand_taus = [t for t in tau_cols if t > d_col]
+                    if not cand_taus:
+                        continue
+                    t_col = cand_taus[0]
+                    hdr_t = row_lower[t_col]
+                    is_kgcm2 = ("kg" in hdr_t and "cm" in hdr_t)
+
+                    sig_n_val = 100.0
+                    for look_r in range(max(0, r_idx - 4), r_idx + 1):
+                        for look_c in range(max(0, d_col - 1), min(len(df_raw.columns), t_col + 2)):
+                            cell_s = str(df_raw.iat[look_r, look_c]) if pd.notna(df_raw.iat[look_r, look_c]) else ""
+                            m_sig = re.search(r"(?:sigma|normal|נורמלי)[^\d]{0,12}(\d+(?:\.\d+)?)", cell_s, re.IGNORECASE)
+                            if m_sig:
+                                val_found = float(m_sig.group(1))
+                                sig_n_val = val_found * 98.0665 if ("kg" in cell_s.lower() or val_found <= 10.0) else val_found
+
+                    sub_df = df_raw.iloc[r_idx + 1 :, [d_col, t_col]].copy()
+                    sub_df.columns = ["disp", "tau"]
+                    sub_df["disp"] = pd.to_numeric(sub_df["disp"], errors="coerce")
+                    sub_df["tau"] = pd.to_numeric(sub_df["tau"], errors="coerce")
+                    sub_df = sub_df.dropna().reset_index(drop=True)
+                    sub_df = sub_df[(sub_df["disp"] >= 0.0) & (sub_df["tau"] >= 0.0)].reset_index(drop=True)
+
+                    if len(sub_df) >= 4:
+                        if is_kgcm2 or (sub_df["tau"].max() < 15.0 and "kpa" not in hdr_t):
+                            sub_df["tau"] = sub_df["tau"] * 98.0665
+                        best_curves.append({
+                            "label": f"{s_name} (sigma_n = {sig_n_val:.1f} kPa)",
+                            "sigma_n": sig_n_val,
+                            "disp_mm": sub_df["disp"].values.astype(float),
+                            "tau_kpa": sub_df["tau"].values.astype(float),
+                        })
+        if best_curves:
+            break
+
+    if not best_curves:
+        return None
+
+    sig_list, t_peak_list, t_res_list, wp_list, wr_list = [], [], [], [], []
+    for c in best_curves:
+        d_arr = c["disp_mm"]
+        t_arr = c["tau_kpa"]
+        idx_pk = int(np.argmax(t_arr))
+        t_pk = float(t_arr[idx_pk])
+        w_pk = max(float(d_arr[idx_pk]), 0.3)
+
+        tail_mask = d_arr >= max(w_pk * 1.3, d_arr[-1] * 0.75)
+        t_rs = float(np.mean(t_arr[tail_mask])) if np.any(tail_mask) else float(t_arr[-1])
+        t_rs = min(t_rs, t_pk)
+        if np.any(tail_mask):
+            w_rs = max(float(d_arr[tail_mask][0]), w_pk + 1.0)
+        else:
+            w_rs = max(float(d_arr[-1]), w_pk + 2.0)
+
+        sig_list.append(c["sigma_n"])
+        t_peak_list.append(t_pk)
+        t_res_list.append(t_rs)
+        wp_list.append(w_pk)
+        wr_list.append(w_rs)
+
+    sig_arr = np.array(sig_list, dtype=float)
+    tp_arr = np.array(t_peak_list, dtype=float)
+    tr_arr = np.array(t_res_list, dtype=float)
+
+    if len(sig_arr) >= 2 and np.std(sig_arr) > 1.0:
+        slope_p, _ = np.polyfit(sig_arr, tp_arr, 1)
+        slope_r, _ = np.polyfit(sig_arr, tr_arr, 1)
+        delta_peak = float(np.clip(np.degrees(np.arctan(max(slope_p, 0.05))), 5.0, 55.0))
+        delta_res = float(np.clip(np.degrees(np.arctan(max(slope_r, 0.04))), 4.0, delta_peak))
+    else:
+        delta_peak = float(np.clip(np.degrees(np.arctan(tp_arr[0] / max(sig_arr[0], 1.0))), 5.0, 55.0))
+        delta_res = float(np.clip(np.degrees(np.arctan(tr_arr[0] / max(sig_arr[0], 1.0))), 4.0, delta_peak))
+
+    return {
+        "curves": best_curves,
+        "delta_peak": round(delta_peak, 1),
+        "w_peak": round(float(np.mean(wp_list)), 2),
+        "delta_res": round(delta_res, 1),
+        "w_res": round(float(np.mean(wr_list)), 2),
+    }
+
 
 def render_shared_soil_toolbar(
     local_df_key: str,
@@ -208,19 +323,13 @@ def render_shared_soil_toolbar(
     is_swelling_model: bool = False,
     project_prefix: str = "sc",
 ):
-    import base64
-    import json
-    import streamlit.components.v1 as components
-
     if "master_soil_df" not in st.session_state:
         st.session_state["master_soil_df"] = st.session_state[local_df_key].copy()
 
     st.markdown(
-        """
-        <div style="font-family:'Times New Roman', serif; font-size:14.5px; color:#1f497d; font-weight:bold; margin-bottom:6px;">
-            Shared Site Soil Profile &amp; Full Project Save/Load Manager
-        </div>
-        """,
+        '<div style="font-family:\'Times New Roman\', serif; font-size:14.5px; color:#1f497d; font-weight:bold; margin-bottom:6px;">'
+        'Shared Site Soil Profile, Direct Shear Lab Import &amp; Full Project Manager'
+        '</div>',
         unsafe_allow_html=True,
     )
 
@@ -240,7 +349,7 @@ def render_shared_soil_toolbar(
             "'Ask where to save each file before downloading' in Chrome/Edge Downloads settings."
         )
 
-    tb_c1, tb_c2, tb_c3, tb_c4 = st.columns([1.0, 1.0, 1.15, 1.05])
+    tb_c1, tb_c2, tb_c3, tb_c4, tb_c5 = st.columns([0.95, 0.95, 1.1, 1.0, 1.15])
 
     with tb_c1:
         if st.button("Save Shared Profile", key=f"{local_df_key}_save_master", use_container_width=True):
@@ -272,42 +381,59 @@ def render_shared_soil_toolbar(
                 master_copy = master_copy[avail_cols].copy()
 
             st.session_state[local_df_key] = master_copy.reset_index(drop=True)
+            st.session_state[f"{project_prefix}_editor_ver"] = st.session_state.get(f"{project_prefix}_editor_ver", 0) + 1
             st.rerun()
-
     sidebar_params = {}
-    for k_sb, k_meta in (
-        ("sc_pile_mat", "Material"),
-        ("sc_E", "E_kPa"),
-        ("sc_D", "D_m"),
-        ("sc_L", "L_m"),
-        ("sc_P_max", "P_max_kN"),
-        ("sc_base_model", "Base_Model"),
-        ("sc_q_ult", "q_ult_kPa"),
-        ("sc_k_init", "k_init_kPa_m"),
-        ("sc_B_parab", "B_parab"),
-        ("sc_pm_mode", "PM_Mode"),
-        ("sc_gwt_depth", "GWT_Depth_m"),
-    ):
-
+    sb_map = (
+        (f"{project_prefix}_pile_mat", "Material"),
+        (f"{project_prefix}_E", "E_kPa"),
+        (f"{project_prefix}_D", "D_m"),
+        (f"{project_prefix}_L", "L_m"),
+        (f"{project_prefix}_P_max", "P_max_kN"),
+        (f"{project_prefix}_T_max", "T_max_kN"),
+        (f"{project_prefix}_base_model", "Base_Model"),
+        (f"{project_prefix}_q_ult", "q_ult_kPa"),
+        (f"{project_prefix}_k_init", "k_init_kPa_m"),
+        (f"{project_prefix}_B_parab", "B_parab"),
+        (f"{project_prefix}_pm_mode", "PM_Mode"),
+        (f"{project_prefix}_gwt_depth", "GWT_Depth_m"),
+    )
+    for k_sb, k_meta in sb_map:
         if k_sb in st.session_state:
             sidebar_params[k_meta] = st.session_state[k_sb]
 
     xl_out = io.BytesIO()
     with pd.ExcelWriter(xl_out, engine="xlsxwriter") as writer:
-        st.session_state[local_df_key].to_excel(writer, sheet_name="Soil_Profile", index=False)
-        for cand_key in ("field_test_df", f"{project_prefix}_field_test_df", f"{project_prefix}_field_df"):
-            if cand_key in st.session_state and isinstance(st.session_state[cand_key], pd.DataFrame):
-                st.session_state[cand_key].to_excel(writer, sheet_name="Head_Load_Test", index=False)
-                break
+        st.session_state[local_df_key].to_excel(
+            writer, sheet_name="Soil_Profile", index=False
+        )
+        head_cands = (
+            "field_test_df",
+            f"{project_prefix}_field_test_df",
+            f"{project_prefix}_field_df",
+        )
+        for cand_key in head_cands:
+            if cand_key in st.session_state:
+                val_df = st.session_state[cand_key]
+                if isinstance(val_df, pd.DataFrame):
+                    val_df.to_excel(writer, sheet_name="Head_Load_Test", index=False)
+                    break
         multi_key = f"{project_prefix}_multi_stage_sensors_df"
-        if multi_key in st.session_state and isinstance(st.session_state[multi_key], pd.DataFrame):
-            st.session_state[multi_key].to_excel(writer, sheet_name="Depth_Sensors_By_Load", index=False)
-        meta_row = {"Project_Name": proj_name, "Material": mat_name, "Prefix": project_prefix}
+        if multi_key in st.session_state:
+            m_df = st.session_state[multi_key]
+            if isinstance(m_df, pd.DataFrame):
+                m_df.to_excel(writer, sheet_name="Depth_Sensors_By_Load", index=False)
+        meta_row = {
+            "Project_Name": proj_name,
+            "Material": mat_name,
+            "Prefix": project_prefix,
+        }
         meta_row.update(sidebar_params)
         pd.DataFrame([meta_row]).to_excel(writer, sheet_name="Project_Meta", index=False)
 
     xl_bytes = xl_out.getvalue()
-    safe_fname = "".join(c if c.isalnum() or c in ("_", "-") else "_" for c in proj_name) + ".xlsx"
+    clean_chars = [c if c.isalnum() or c in ("_", "-") else "_" for c in proj_name]
+    safe_fname = "".join(clean_chars) + ".xlsx"
 
     with tb_c3:
         st.download_button(
@@ -320,127 +446,132 @@ def render_shared_soil_toolbar(
         )
 
     with tb_c4:
-        show_imp = st.toggle("Load Project (.xlsx)", value=False, key=f"{local_df_key}_imp_toggle")
+        show_imp = st.toggle(
+            "Load Project (.xlsx)", value=False, key=f"{local_df_key}_imp_toggle"
+        )
+
+    with tb_c5:
+        show_lab_imp = st.toggle(
+            "Direct Shear Lab (.xlsx)", value=False, key=f"{local_df_key}_lab_toggle"
+        )
 
     b64_xl = base64.b64encode(xl_bytes).decode("ascii")
-    components.html(
-        f"""
-        <div style="margin-top:-6px; margin-bottom:4px;">
-            <button id="saveAsBtn_{local_df_key}" style="
-                font-family: 'Times New Roman', serif; font-size: 13.5px;
-                background-color: #ebf5fb; color: #1f497d; border: 1px solid #2e86c1;
-                border-radius: 5px; padding: 4px 12px; cursor: pointer; font-weight: bold;
-            ">Choose Folder on PC &amp; Save Project As... ({safe_fname})</button>
-            <span id="saveStatus_{local_df_key}" style="font-family:'Times New Roman', serif; font-size:12.5px; color:#117864; margin-left:8px;"></span>
-        </div>
-        <script>
-        document.getElementById("saveAsBtn_{local_df_key}").onclick = async function() {{
-            const b64 = "{b64_xl}";
-            const binStr = atob(b64);
-            const bytes = new Uint8Array(binStr.length);
-            for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-            const blob = new Blob([bytes], {{type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}});
-            if (window.showSaveFilePicker) {{
-                try {{
-                    const handle = await window.showSaveFilePicker({{
-                        suggestedName: {json.dumps(safe_fname)},
-                        types: [{{description: "Excel Project File", accept: {{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"]}}}}]
-                    }});
-                    const writable = await handle.createWritable();
-                    await writable.write(blob);
-                    await writable.close();
-                    document.getElementById("saveStatus_{local_df_key}").innerText = "Saved to selected folder!";
-                }} catch (err) {{}}
-            }} else {{
-                const a = document.createElement("a");
-                a.href = URL.createObjectURL(blob);
-                a.download = {json.dumps(safe_fname)};
-                a.click();
-            }}
-        }};
-        </script>
-        """,
-        height=38,
+    js_code = (
+        f'<div style="margin-top:-6px; margin-bottom:4px;">'
+        f'<button id="saveAsBtn_{local_df_key}" style="font-family:\'Times New Roman\',serif;'
+        f'font-size:13.5px;background-color:#ebf5fb;color:#1f497d;border:1px solid #2e86c1;'
+        f'border-radius:5px;padding:4px 12px;cursor:pointer;font-weight:bold;">'
+        f'Choose Folder on PC &amp; Save Project As... ({safe_fname})</button>'
+        f'<span id="saveStatus_{local_df_key}" style="font-family:\'Times New Roman\',serif;'
+        f'font-size:12.5px;color:#117864;margin-left:8px;"></span></div>'
+        f'<script>document.getElementById("saveAsBtn_{local_df_key}").onclick=async function(){{'
+        f'const b64="{b64_xl}";const bin=atob(b64);const bytes=new Uint8Array(bin.length);'
+        f'for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);'
+        f'const blob=new Blob([bytes],{{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}});'
+        f'if(window.showSaveFilePicker){{try{{const h=await window.showSaveFilePicker({{'
+        f'suggestedName:{json.dumps(safe_fname)},types:[{{description:"Excel Project",'
+        f'accept:{{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":[".xlsx"]}}}}]}});'
+        f'const w=await h.createWritable();await w.write(blob);await w.close();'
+        f'document.getElementById("saveStatus_{local_df_key}").innerText="Saved!";}}catch(e){{}}}}'
+        f'else{{const a=document.createElement("a");a.href=URL.createObjectURL(blob);'
+        f'a.download={json.dumps(safe_fname)};a.click();}}}};</script>'
     )
+    components.html(js_code, height=38)
+    if show_lab_imp:
+        with st.container(border=True):
+            st.markdown("#### Direct Shear Laboratory Curve Import & Layer Calibration")
+            st.caption("Upload Direct Shear test Excel/CSV (Displacement [mm] & Shear Stress [kg/cm2 or kPa]).")
+            lab_file = st.file_uploader(
+                "Select Direct Shear Lab File (.xlsx / .xls / .csv):",
+                type=["xlsx", "xls", "csv"],
+                key=f"{local_df_key}_lab_file_up",
+            )
+            if lab_file is not None:
+                parsed_lab = _parse_direct_shear_file(lab_file)
+                if parsed_lab is None:
+                    st.error("Could not detect Displacement (mm) and Shear Stress columns.")
+                else:
+                    lc1, lc2 = st.columns([1.2, 1.3])
+                    with lc1:
+                        st.success(
+                            f"Extracted Interface Law:\n"
+                            f"• δ_peak = {parsed_lab['delta_peak']}° | w_peak = {parsed_lab['w_peak']} mm\n"
+                            f"• δ_res = {parsed_lab['delta_res']}° | w_res = {parsed_lab['w_res']} mm"
+                        )
+                        cur_layers = st.session_state[local_df_key]
+                        if len(cur_layers) > 0:
+                            layer_opts = [
+                                f"Layer {i+1}: {cur_layers.at[i, 'Soil Type']} ({cur_layers.at[i, 'Bottom Depth (m)']} m)"
+                                for i in range(len(cur_layers))
+                            ]
+                            sel_l = st.selectbox("Target Soil Layer:", options=layer_opts, key=f"{local_df_key}_lab_tgt")
+                            t_idx = layer_opts.index(sel_l)
+                            if st.button("Apply Lab Parameters to Layer", type="primary", key=f"{local_df_key}_apply_lab", use_container_width=True):
+                                upd_df = st.session_state[local_df_key].copy()
+                                upd_df.at[t_idx, "Peak Friction δ_peak (°)"] = parsed_lab["delta_peak"]
+                                upd_df.at[t_idx, "Peak Disp w_peak (mm)"] = parsed_lab["w_peak"]
+                                upd_df.at[t_idx, "Residual Friction δ_res (°)"] = parsed_lab["delta_res"]
+                                upd_df.at[t_idx, "Residual Disp w_res (mm)"] = parsed_lab["w_res"]
+                                st.session_state[local_df_key] = upd_df
+                                st.session_state[f"{project_prefix}_editor_ver"] = st.session_state.get(f"{project_prefix}_editor_ver", 0) + 1
+                                st.rerun()
+                    with lc2:
+                        fig_lab, ax_lab = plt.subplots(figsize=(5.2, 3.3))
+                        cmap_l = plt.get_cmap("tab10")
+                        for idx_c, c_item in enumerate(parsed_lab["curves"]):
+                            col_l = cmap_l(idx_c % 10)
+                            ax_lab.plot(c_item["disp_mm"], c_item["tau_kpa"], "o-", markersize=3.5, linewidth=1.4, color=col_l, label=f"Lab: {c_item['label']}")
+                            sig_v = c_item["sigma_n"]
+                            tp_f = sig_v * np.tan(np.radians(parsed_lab["delta_peak"]))
+                            tr_f = sig_v * np.tan(np.radians(parsed_lab["delta_res"]))
+                            wp_f, wr_f = parsed_lab["w_peak"], max(parsed_lab["w_res"], parsed_lab["w_peak"] + 0.5)
+                            w_mx = max(float(np.max(c_item["disp_mm"])), wr_f * 1.1)
+                            ax_lab.plot([0.0, wp_f, wr_f, w_mx], [0.0, tp_f, tr_f, tr_f], "--", linewidth=2.0, color=col_l, label=f"Fit (σ_n={sig_v:.0f})")
+                        ax_lab.set_xlabel("Displacement ΔL (mm)", fontname="Times New Roman", fontsize=9.5, fontweight="bold")
+                        ax_lab.set_ylabel("Shear Stress τ (kPa)", fontname="Times New Roman", fontsize=9.5, fontweight="bold")
+                        ax_lab.set_title("Direct Shear Lab Data vs. Fitted t-z Law", fontname="Times New Roman", fontsize=10.5, fontweight="bold")
+                        ax_lab.grid(True, linestyle="--", alpha=0.5)
+                        ax_lab.legend(fontsize=7.5, loc="best")
+                        plt.tight_layout()
+                        st.pyplot(fig_lab)
+
     if show_imp:
-        up_file = st.file_uploader(
-            "Select Saved Project or Soil Profile Excel File (.xlsx):",
-            type=["xlsx", "xls"],
-            key=f"{local_df_key}_up_xl",
-        )
+        up_file = st.file_uploader("Select Saved Project Excel (.xlsx):", type=["xlsx", "xls"], key=f"{local_df_key}_up_xl")
         if up_file is not None:
             file_sig = f"{up_file.name}_{up_file.size}"
             if st.session_state.get(f"{local_df_key}_last_up") != file_sig:
                 try:
                     xl_file = pd.ExcelFile(up_file)
-                    sheet_names = xl_file.sheet_names
-                    if "Soil_Profile" in sheet_names:
-                        imp_df = pd.read_excel(xl_file, sheet_name="Soil_Profile")
-                    elif "Soil Input Data" in sheet_names:
-                        imp_df = pd.read_excel(xl_file, sheet_name="Soil Input Data", skiprows=2)
-                    else:
-                        imp_df = pd.read_excel(xl_file, sheet_name=sheet_names[0])
-
+                    s_names = xl_file.sheet_names
+                    imp_df = pd.read_excel(xl_file, sheet_name="Soil_Profile") if "Soil_Profile" in s_names else (pd.read_excel(xl_file, sheet_name="Soil Input Data", skiprows=2) if "Soil Input Data" in s_names else pd.read_excel(xl_file, sheet_name=s_names[0]))
                     if "Layer Thickness (m)" in imp_df.columns and "Soil Type" in imp_df.columns:
                         imp_df = imp_df.dropna(subset=["Layer Thickness (m)", "Soil Type"]).reset_index(drop=True)
                         th_col = pd.to_numeric(imp_df["Layer Thickness (m)"], errors="coerce").fillna(1.0).clip(lower=0.05)
                         imp_df["Layer Thickness (m)"] = th_col.round(3)
                         imp_df["Bottom Depth (m)"] = th_col.cumsum().round(3)
                         for idx_r in range(len(imp_df)):
-                            s_name = str(imp_df.at[idx_r, "Soil Type"]).strip()
-                            dp, wp, dr, wr = get_interface_params(mat_name, s_name)
-                            if "Peak Friction δ_peak (°)" not in imp_df.columns or pd.isna(imp_df.at[idx_r, "Peak Friction δ_peak (°)"]):
-                                imp_df.at[idx_r, "Peak Friction δ_peak (°)"] = dp
-                            if "Peak Disp w_peak (mm)" not in imp_df.columns or pd.isna(imp_df.at[idx_r, "Peak Disp w_peak (mm)"]):
-                                imp_df.at[idx_r, "Peak Disp w_peak (mm)"] = wp
-                            if "Residual Friction δ_res (°)" not in imp_df.columns or pd.isna(imp_df.at[idx_r, "Residual Friction δ_res (°)"]):
-                                imp_df.at[idx_r, "Residual Friction δ_res (°)"] = dr
-                            if "Residual Disp w_res (mm)" not in imp_df.columns or pd.isna(imp_df.at[idx_r, "Residual Disp w_res (mm)"]):
-                                imp_df.at[idx_r, "Residual Disp w_res (mm)"] = wr
-
+                            dp, wp, dr, wr = get_interface_params(mat_name, str(imp_df.at[idx_r, "Soil Type"]).strip())
+                            for c_n, v_d in (("Peak Friction δ_peak (°)", dp), ("Peak Disp w_peak (mm)", wp), ("Residual Friction δ_res (°)", dr), ("Residual Disp w_res (mm)", wr)):
+                                if c_n not in imp_df.columns or pd.isna(imp_df.at[idx_r, c_n]):
+                                    imp_df.at[idx_r, c_n] = v_d
                         st.session_state[local_df_key] = imp_df.reset_index(drop=True)
                         st.session_state["master_soil_df"] = imp_df.reset_index(drop=True)
-
-                        if "Head_Load_Test" in sheet_names:
-                            head_df = pd.read_excel(xl_file, sheet_name="Head_Load_Test")
-                            for cand_key in ("field_test_df", f"{project_prefix}_field_test_df", f"{project_prefix}_field_df"):
-                                st.session_state[cand_key] = head_df.copy()
-                        if "Depth_Sensors_By_Load" in sheet_names:
-                            sens_df = pd.read_excel(xl_file, sheet_name="Depth_Sensors_By_Load")
-                            st.session_state[f"{project_prefix}_multi_stage_sensors_df"] = sens_df.copy()
-
+                        st.session_state[f"{project_prefix}_editor_ver"] = st.session_state.get(f"{project_prefix}_editor_ver", 0) + 1
+                        if "Head_Load_Test" in s_names:
+                            h_df = pd.read_excel(xl_file, sheet_name="Head_Load_Test")
+                            for ck in ("field_test_df", f"{project_prefix}_field_test_df", f"{project_prefix}_field_df"):
+                                st.session_state[ck] = h_df.copy()
+                        if "Depth_Sensors_By_Load" in s_names:
+                            st.session_state[f"{project_prefix}_multi_stage_sensors_df"] = pd.read_excel(xl_file, sheet_name="Depth_Sensors_By_Load").copy()
                         pending_sb = {}
-                        if "Project_Meta" in sheet_names:
-                            meta_in = pd.read_excel(xl_file, sheet_name="Project_Meta")
-                            if len(meta_in) > 0:
-                                if "Project_Name" in meta_in.columns and pd.notna(meta_in.at[0, "Project_Name"]):
-                                    st.session_state["active_project_name"] = str(meta_in.at[0, "Project_Name"])
-                                for col_m, key_s in (
-                                    ("Material", "sc_pile_mat"), ("E_kPa", "sc_E"), ("D_m", "sc_D"),
-                                    ("L_m", "sc_L"), ("P_max_kN", "sc_P_max"), ("Base_Model", "sc_base_model"),
-                                    ("q_ult_kPa", "sc_q_ult"), ("k_init_kPa_m", "sc_k_init"), ("B_parab", "sc_B_parab"),
-                                    ("PM_Mode", "sc_pm_mode"), ("GWT_Depth_m", "sc_gwt_depth"),
-                                ):
-                                    if col_m in meta_in.columns and pd.notna(meta_in.at[0, col_m]):
-                                        pending_sb[key_s] = meta_in.at[0, col_m]
-                        elif "Summary & Results" in sheet_names:
-                            sum_in = pd.read_excel(xl_file, sheet_name="Summary & Results", skiprows=2)
-                            if "Parameter" in sum_in.columns and "Value" in sum_in.columns:
-                                p_map = dict(zip(sum_in["Parameter"].astype(str), sum_in["Value"].astype(str)))
-                                for lbl_p, key_s, is_str in (
-                                    ("Pile Material", "sc_pile_mat", True),
-                                    ("Elastic Modulus E (kPa)", "sc_E", False),
-                                    ("Pile Diameter D (m)", "sc_D", False),
-                                    ("Operator-Set Pile Length L (m)", "sc_L", False),
-                                    ("Evaluation Head Load P0 (kN)", "sc_P_max", False),
-                                    ("Ultimate Base Stress q_ult (kPa)", "sc_q_ult", False),
-                                    ("Initial Base Stiffness k_init (kPa/m)", "sc_k_init", False),
-                                ):
-
-                                    if lbl_p in p_map:
-                                        raw_v = p_map[lbl_p].replace(",", "").strip()
-                                        pending_sb[key_s] = raw_v if is_str else float(raw_v)
-
+                        if "Project_Meta" in s_names:
+                            m_in = pd.read_excel(xl_file, sheet_name="Project_Meta")
+                            if len(m_in) > 0:
+                                if "Project_Name" in m_in.columns and pd.notna(m_in.at[0, "Project_Name"]):
+                                    st.session_state["active_project_name"] = str(m_in.at[0, "Project_Name"])
+                                for cm, ks in (("Material", f"{project_prefix}_pile_mat"), ("E_kPa", f"{project_prefix}_E"), ("D_m", f"{project_prefix}_D"), ("L_m", f"{project_prefix}_L"), ("P_max_kN", f"{project_prefix}_P_max"), ("T_max_kN", f"{project_prefix}_T_max"), ("Base_Model", f"{project_prefix}_base_model"), ("q_ult_kPa", f"{project_prefix}_q_ult"), ("k_init_kPa_m", f"{project_prefix}_k_init"), ("B_parab", f"{project_prefix}_B_parab"), ("PM_Mode", f"{project_prefix}_pm_mode"), ("GWT_Depth_m", f"{project_prefix}_gwt_depth")):
+                                    if cm in m_in.columns and pd.notna(m_in.at[0, cm]):
+                                        pending_sb[ks] = m_in.at[0, cm]
                         if pending_sb:
                             st.session_state["pending_loaded_sidebar"] = pending_sb
                         st.session_state[f"{local_df_key}_last_up"] = file_sig
@@ -449,94 +580,26 @@ def render_shared_soil_toolbar(
                         st.error("Excel must contain 'Layer Thickness (m)' and 'Soil Type' columns.")
                 except Exception as exc:
                     st.error(f"Failed to read Project Excel: {exc}")
-
-def render_comparison_report_builder(
-    soil_df: pd.DataFrame = None,
-    batch_rows: list = None,
-):
+def render_comparison_report_builder(soil_df: pd.DataFrame = None, batch_rows: list = None):
     if "project_comparison_items" not in st.session_state:
         st.session_state["project_comparison_items"] = []
-
     st.markdown("---")
     st.subheader("4. Multi-Method Objective Comparison Report Builder")
-
     c_btn1, c_btn2 = st.columns([1.5, 1.0])
     with c_btn1:
-        if batch_rows:
-            if st.button("Add Evaluated Methods to Comparison Report", type="primary", use_container_width=True):
-                for item in batch_rows:
-                    row_copy = dict(item)
-                    if "Engineer Notes" not in row_copy:
-                        row_copy["Engineer Notes"] = ""
-                    st.session_state["project_comparison_items"].append(row_copy)
-                st.success(f"Added {len(batch_rows)} evaluated method(s) to the comparison table.")
+        if batch_rows and st.button("Add Evaluated Methods to Comparison Report", type="primary", use_container_width=True):
+            for item in batch_rows:
+                row_copy = dict(item)
+                row_copy.setdefault("Engineer Notes", "")
+                st.session_state["project_comparison_items"].append(row_copy)
+            st.success(f"Added {len(batch_rows)} evaluated method(s).")
     with c_btn2:
-        if st.session_state["project_comparison_items"]:
-            if st.button("Clear Comparison List", use_container_width=True):
-                st.session_state["project_comparison_items"] = []
-                st.rerun()
-
+        if st.session_state["project_comparison_items"] and st.button("Clear Comparison List", use_container_width=True):
+            st.session_state["project_comparison_items"] = []
+            st.rerun()
     items = st.session_state["project_comparison_items"]
     if not items:
-        st.info("Click 'Add Evaluated Methods to Comparison Report' above to include calculation results in the unified report.")
+        st.info("Click 'Add Evaluated Methods to Comparison Report' above to include calculation results.")
         return
-
-    comp_df = pd.DataFrame(items)
-    edited_comp_df = st.data_editor(
-        comp_df,
-        num_rows="dynamic",
-        use_container_width=True,
-        hide_index=True,
-        key="project_comp_report_editor",
-    )
+    edited_comp_df = st.data_editor(pd.DataFrame(items), num_rows="dynamic", use_container_width=True, hide_index=True, key="project_comp_report_editor")
     st.session_state["project_comparison_items"] = edited_comp_df.to_dict(orient="records")
-
-    xl_buf = io.BytesIO()
-    with pd.ExcelWriter(xl_buf, engine="xlsxwriter") as writer:
-        wb = writer.book
-        f_title = wb.add_format({"font_name": "Times New Roman", "font_size": 14, "bold": True, "font_color": "#1F497D"})
-        f_note = wb.add_format({"font_name": "Times New Roman", "font_size": 10, "italic": True, "font_color": "#333333"})
-        f_hdr = wb.add_format({"font_name": "Times New Roman", "font_size": 11, "bold": True, "bg_color": "#D9E1F2", "border": 1, "align": "center"})
-        f_cell = wb.add_format({"font_name": "Times New Roman", "font_size": 11, "border": 1, "align": "center"})
-
-        ws1 = wb.add_worksheet("Methods_Comparison")
-        ws1.write(0, 0, "Objective Geotechnical Foundation Calculation Comparison", f_title)
-        ws1.write(1, 0, "Note: This sheet presents objective calculation results only. Foundation selection is determined solely by the designing engineer.", f_note)
-
-        start_r = 3
-        for col_i, col_name in enumerate(edited_comp_df.columns):
-            ws1.write(start_r, col_i, str(col_name), f_hdr)
-            ws1.set_column(col_i, col_i, max(16, len(str(col_name)) + 4))
-
-        for r_i, row_vals in enumerate(edited_comp_df.itertuples(index=False)):
-            for c_i, val in enumerate(row_vals):
-                if val is None or (isinstance(val, float) and (np.isnan(val) or np.isinf(val))):
-                    clean_val = ""
-                elif isinstance(val, (int, float, str, bool)):
-                    clean_val = val
-                else:
-                    clean_val = str(val)
-                ws1.write(start_r + 1 + r_i, c_i, clean_val, f_cell)
-
-        if soil_df is not None and len(soil_df) > 0:
-            ws2 = wb.add_worksheet("Site_Soil_Profile")
-            ws2.write(0, 0, "Site Soil Stratigraphy & Pressuremeter Data", f_title)
-            for col_i, col_name in enumerate(soil_df.columns):
-                ws2.write(2, col_i, str(col_name), f_hdr)
-                ws2.set_column(col_i, col_i, max(16, len(str(col_name)) + 4))
-            for r_i, row_vals in enumerate(soil_df.itertuples(index=False)):
-                for c_i, val in enumerate(row_vals):
-                    if val is None or (isinstance(val, float) and (np.isnan(val) or np.isinf(val))):
-                        clean_val = ""
-                    elif isinstance(val, (int, float, str, bool)):
-                        clean_val = val
-                    else:
-                        clean_val = str(val)
-                    ws2.write(3 + r_i, c_i, clean_val, f_cell)
-    st.download_button(
-        label="Download Objective Methods Comparison Report (.xlsx)",
-        data=xl_buf.getvalue(),
-        file_name="Objective_Foundation_Methods_Comparison.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True,
-    )
