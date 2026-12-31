@@ -491,10 +491,8 @@ if st.sidebar.checkbox("Show Model Theory & Manual", value=False, key="ht_help_c
         unsafe_allow_html=True,
     )
 
-preset_key = f"{pile_mat}_{soil_preset}"
-if "ht_layers_df" not in st.session_state or st.session_state.get("ht_preset_key") != preset_key:
+if "ht_layers_df" not in st.session_state:
     st.session_state["ht_layers_df"] = build_layered_profile_df(soil_preset, pile_mat)
-    st.session_state["ht_preset_key"] = preset_key
 
 st.sidebar.markdown("---")
 st.sidebar.header("3. Uplift Load Range")
@@ -543,17 +541,26 @@ with btn_c3:
 
 st.caption(f"Operator-set Pile Length L = {L_pile:.2f} m. Edit layers freely below — the model pauses until you click 'Apply Soil Profile & Run Analysis'.")
 
+ed_ver = st.session_state.get("ht_editor_ver", 0)
+table_height_px = max(220, int(36 * (len(st.session_state["ht_layers_df"]) + 2)))
 with st.form("ht_soil_profile_form", clear_on_submit=False):
     edited_df = st.data_editor(
         st.session_state["ht_layers_df"],
         num_rows="dynamic",
         use_container_width=True,
         hide_index=True,
-        key="ht_soil_editor",
+        height=table_height_px,
+        key=f"ht_soil_editor_{ed_ver}",
         column_config={
-            "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
-            "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
-            "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
+            "Layer Thickness (m)": st.column_config.NumberColumn(
+                "Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True
+            ),
+            "Bottom Depth (m)": st.column_config.NumberColumn(
+                "Bottom Depth (m)", format="%.2f", disabled=True
+            ),
+            "Soil Type": st.column_config.SelectboxColumn(
+                "Soil Type", options=list(SOIL_COLORS.keys()), required=True
+            ),
         },
     )
     apply_soil_btn = st.form_submit_button(
@@ -561,6 +568,7 @@ with st.form("ht_soil_profile_form", clear_on_submit=False):
         type="primary",
         use_container_width=True,
     )
+
 
 if apply_soil_btn and len(edited_df) > 0:
     cleaned_edit = edited_df.copy()
@@ -805,19 +813,22 @@ else:
                         err_sq += (w_pred - wm) ** 2
                     return float(np.sqrt(err_sq / len(t_meas)))
 
-                best_lam_s, best_err = 1.0, 1e18
-                for ls in np.linspace(0.4, 2.5, 12):
+                best_err = _score_lam_s(1.0)
+                best_lam_s = 1.0
+                for ls in [0.5, 0.75, 1.0, 1.25, 1.6, 2.0, 2.5]:
                     err_v = _score_lam_s(float(ls))
-                    if err_v < best_err:
+                    if err_v < best_err - 1e-4:
                         best_err, best_lam_s = err_v, float(ls)
 
-                for ls in np.linspace(max(0.3, best_lam_s - 0.2), min(3.0, best_lam_s + 0.2), 11):
+                for ls in np.linspace(max(0.3, best_lam_s - 0.15), min(3.0, best_lam_s + 0.15), 7):
                     err_v = _score_lam_s(float(ls))
-                    if err_v < best_err:
+                    if err_v < best_err - 1e-4:
                         best_err, best_lam_s = err_v, float(ls)
 
                 cal_full_df = full_soil_df.copy()
-                cal_full_df["Initial Pressuremeter σ'h (kPa)"] = (cal_full_df["Initial Pressuremeter σ'h (kPa)"] * best_lam_s).round(1)
+                cal_full_df["Initial Pressuremeter σ'h (kPa)"] = (
+                    cal_full_df["Initial Pressuremeter σ'h (kPa)"] * best_lam_s
+                ).round(1)
                 st.session_state["ht_ba_result"] = {
                     "lam_s": best_lam_s,
                     "rmse": best_err,
@@ -834,12 +845,31 @@ else:
             f"Fit RMSE = {ba_res['rmse']:.2f} mm"
         )
         st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
-        if st.button("Save & Apply Calibrated Site Profile to Active Design"):
-            st.session_state["ht_layers_df"] = ba_res["cal_df"].copy()
-            st.session_state["pending_loaded_sidebar"] = {
-                "ht_pm_mode": "Effective Stress σ'h (kPa) — GWT Already Deducted"
-            }
-            st.rerun()
+        ba_btn_c1, ba_btn_c2 = st.columns(2)
+        with ba_btn_c1:
+            if st.button("Save & Apply Calibrated Site Profile to Active Design", type="primary", use_container_width=True):
+                if "ht_ba_backup_state" not in st.session_state:
+                    st.session_state["ht_ba_backup_state"] = {
+                        "layers_df": st.session_state["ht_layers_df"].copy(),
+                        "pm_mode": str(st.session_state.get("ht_pm_mode", "Effective Stress σ'h (kPa) — GWT Already Deducted")),
+                    }
+                st.session_state["ht_layers_df"] = ba_res["cal_df"].copy()
+                st.session_state["ht_editor_ver"] = st.session_state.get("ht_editor_ver", 0) + 1
+                st.session_state["pending_loaded_sidebar"] = {
+                    "ht_pm_mode": "Effective Stress σ'h (kPa) — GWT Already Deducted"
+                }
+                st.rerun()
+        with ba_btn_c2:
+            if "ht_ba_backup_state" in st.session_state:
+                if st.button("Undo Calibration (Restore Original Profile)", use_container_width=True):
+                    bk = st.session_state.pop("ht_ba_backup_state")
+                    st.session_state["ht_layers_df"] = bk["layers_df"].copy()
+                    st.session_state["ht_editor_ver"] = st.session_state.get("ht_editor_ver", 0) + 1
+                    st.session_state["pending_loaded_sidebar"] = {
+                        "ht_pm_mode": bk["pm_mode"],
+                    }
+                    st.rerun()
+
 
 @st.cache_data(show_spinner=False)
 def compute_hollow_tension_curve(layers_df, E, D_out, t_wall, gamma_pile, gamma_soil, plug_mode, H_plug, f_t, T_max_user):
