@@ -320,10 +320,9 @@ gwt_depth_m = 9999.0
 if "Total Pressure" in pm_input_mode:
     gwt_depth_m = st.sidebar.number_input("Groundwater Table Depth z_GWT (m):", min_value=0.0, max_value=200.0, step=0.5, key="bt_gwt_depth")
 
-preset_key = f"{wall_mat}_{soil_preset}"
-if "bt_layers_df" not in st.session_state or st.session_state.get("bt_preset_key") != preset_key:
+if "bt_layers_df" not in st.session_state:
     st.session_state["bt_layers_df"] = build_layered_profile_df(soil_preset, wall_mat)
-    st.session_state["bt_preset_key"] = preset_key
+
 
 st.sidebar.markdown("---")
 st.sidebar.header("2. Uplift Load Range")
@@ -365,17 +364,26 @@ with btn_c3:
 
 st.caption(f"Barrette Section: B = {B_w:.2f} m × Lw = {L_w:.2f} m (A = {B_w*L_w:.2f} m², U = {2*(B_w+L_w):.2f} m) | Embedded Depth H = {H_wall:.2f} m. Edit layers freely below — the model pauses until you click 'Apply Soil Profile & Run Analysis'.")
 
+ed_ver = st.session_state.get("bt_editor_ver", 0)
+table_height_px = max(220, int(36 * (len(st.session_state["bt_layers_df"]) + 2)))
 with st.form("bt_soil_profile_form", clear_on_submit=False):
     edited_df = st.data_editor(
         st.session_state["bt_layers_df"],
         num_rows="dynamic",
         use_container_width=True,
         hide_index=True,
-        key="bt_soil_editor",
+        height=table_height_px,
+        key=f"bt_soil_editor_{ed_ver}",
         column_config={
-            "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
-            "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
-            "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
+            "Layer Thickness (m)": st.column_config.NumberColumn(
+                "Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True
+            ),
+            "Bottom Depth (m)": st.column_config.NumberColumn(
+                "Bottom Depth (m)", format="%.2f", disabled=True
+            ),
+            "Soil Type": st.column_config.SelectboxColumn(
+                "Soil Type", options=list(SOIL_COLORS.keys()), required=True
+            ),
         },
     )
     apply_soil_btn = st.form_submit_button(
@@ -383,6 +391,7 @@ with st.form("bt_soil_profile_form", clear_on_submit=False):
         type="primary",
         use_container_width=True,
     )
+
 
 if apply_soil_btn and len(edited_df) > 0:
     cleaned_edit = edited_df.copy()
@@ -485,76 +494,115 @@ elif work_mode == "Mode 2: Field Uplift Test Comparison & Verification":
             active_tt_df = pd.DataFrame({"Depth z (m)": sub_st["z_num"], "Measured Disp (mm)": sub_st["disp_num"]}).dropna().reset_index(drop=True)
     else:
         st.session_state["bt_clean_multi_sensors"] = pd.DataFrame()
-if "bt_field_df" not in st.session_state:
-    st.session_state["bt_field_df"] = pd.DataFrame.from_records(
-        ((0.0, 0.0), (1200.0, 1.4), (2400.0, 3.6), (3600.0, 7.2), (4800.0, 14.0)),
-        columns=("Measured Uplift Load T0 (kN)", "Measured Head Uplift w0 (mm)"),
+else:
+    st.markdown("### Mode 3: Back-Analysis & Site Calibration (Known Stratigraphy & Barrette Geometry)")
+    ba_c1, ba_c2, ba_c3 = st.columns(3)
+    with ba_c1:
+        B_test_ba = st.number_input("Test Width B_test (m):", min_value=0.3, max_value=5.0, value=float(B_w), step=0.1)
+    with ba_c2:
+        Lw_test_ba = st.number_input("Test Plan Length Lw_test (m):", min_value=0.5, max_value=15.0, value=float(L_w), step=0.1)
+    with ba_c3:
+        H_test_ba = st.number_input("Test Embedded Depth H_test (m):", min_value=1.0, max_value=100.0, value=float(H_wall), step=0.5)
+
+    st.session_state["bt_field_df"] = st.data_editor(
+        st.session_state["bt_field_df"],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="bt_field_editor_mode3",
     )
-
-if "bt_multi_stage_sensors_df" not in st.session_state:
-    st.session_state["bt_multi_stage_sensors_df"] = pd.DataFrame.from_records(
-        (
-            (2400.0, 3.0, 1950.0, 0.28),
-            (2400.0, 8.0, 1150.0, 0.55),
-            (2400.0, 13.0, 380.0, 0.80),
-            (4800.0, 3.0, 4100.0, 0.65),
-            (4800.0, 8.0, 2600.0, 1.25),
-            (4800.0, 13.0, 950.0, 1.80),
-        ),
-        columns=("Test Load T0 (kN)", "Sensor Depth z (m)", "Axial Measurement T(z) / σ_t(z) / ε(z)", "Measured Disp (mm)"),
-    )
-
-sg_input_mode = "Measured Tensile Force T(z) [kN]"
-tt_ref_mode = "Relative to Pile Head: Δw = w0 - w(z) [mm]"
-active_sg_df = pd.DataFrame(columns=("Depth z (m)", "Force T(z) (kN)"))
-active_tt_df = pd.DataFrame(columns=("Depth z (m)", "Measured Disp (mm)"))
-
-if work_mode == "Mode 1: Forward Prediction (Lab & Pressuremeter Data)":
-    field_test_df = pd.DataFrame(columns=("Measured Uplift Load T0 (kN)", "Measured Head Uplift w0 (mm)"))
-
-elif work_mode == "Mode 2: Field Uplift Test Comparison & Verification":
-    st.markdown("### Field Uplift Test Data (Head & Depth Instrumentation Verification)")
-    A_barrette_inst = B_w * L_w
-    with st.form("bt_mode2_field_data_form", clear_on_submit=False):
-        st.markdown("#### A. Barrette Head Uplift Load-Displacement Measurements (T0 vs. w0)")
-        edited_head_m2 = st.data_editor(st.session_state["bt_field_df"], num_rows="dynamic", use_container_width=True, hide_index=True, key="bt_field_editor_mode2_form")
-        st.markdown("#### B. Multi-Stage Depth Instrumentation (By Exact Field Uplift Load T0)")
-        m_c1, m_c2 = st.columns(2)
-        with m_c1:
-            sg_input_mode = st.radio("Tensile Sensor Input Unit:", ("Measured Tensile Force T(z) [kN]", "Measured Tensile Stress σ_t(z) [kPa]", "Measured Micro-Strain ε(z) [με]"), horizontal=True, key="bt_sg_unit_radio")
-        with m_c2:
-            tt_ref_mode = st.radio("Tell-Tale Uplift Datum:", ("Relative to Pile Head: Δw = w0 - w(z) [mm]", "Absolute Uplift: w(z) [mm]"), horizontal=True, key="bt_tt_ref_radio")
-        edited_ms_m2 = st.data_editor(st.session_state["bt_multi_stage_sensors_df"], num_rows="dynamic", use_container_width=True, hide_index=True, key="bt_multi_stage_editor_form")
-        if st.form_submit_button("Apply & Save Field Measurements", type="primary", use_container_width=True):
-            st.session_state["bt_field_df"] = edited_head_m2.copy().reset_index(drop=True)
-            st.session_state["bt_multi_stage_sensors_df"] = edited_ms_m2.copy().reset_index(drop=True)
-            st.success("Field uplift measurements saved and applied!")
-
     field_test_df = st.session_state["bt_field_df"].copy()
-    raw_ms = st.session_state["bt_multi_stage_sensors_df"].copy()
-    raw_ms["T0_num"] = pd.to_numeric(raw_ms["Test Load T0 (kN)"], errors="coerce")
-    raw_ms["z_num"] = pd.to_numeric(raw_ms["Sensor Depth z (m)"], errors="coerce")
-    raw_ms["ax_num"] = pd.to_numeric(raw_ms["Axial Measurement T(z) / σ_t(z) / ε(z)"], errors="coerce")
-    raw_ms["disp_num"] = pd.to_numeric(raw_ms["Measured Disp (mm)"], errors="coerce")
-    raw_ms = raw_ms.dropna(subset=["T0_num", "z_num"]).copy()
 
-    if len(raw_ms) > 0:
-        if sg_input_mode == "Measured Tensile Force T(z) [kN]":
-            raw_ms["Force_kN"] = raw_ms["ax_num"]
-        elif sg_input_mode == "Measured Tensile Stress σ_t(z) [kPa]":
-            raw_ms["Force_kN"] = raw_ms["ax_num"] * A_barrette_inst
-        else:
-            raw_ms["Force_kN"] = raw_ms["ax_num"] * 1e-6 * E * A_barrette_inst
-        st.session_state["bt_clean_multi_sensors"] = raw_ms.sort_values(["T0_num", "z_num"]).reset_index(drop=True)
-        avail_loads = sorted(st.session_state["bt_clean_multi_sensors"]["T0_num"].unique().tolist())
-        sel_t0 = st.selectbox("Select Field Uplift Stage for Section 2C Verification:", options=avail_loads, index=len(avail_loads) - 1, format_func=lambda x: f"T0 = {x:,.1f} kN", key="bt_sel_stage_t0")
-        sub_st = st.session_state["bt_clean_multi_sensors"][np.isclose(st.session_state["bt_clean_multi_sensors"]["T0_num"], sel_t0)]
-        if len(sub_st.dropna(subset=["Force_kN"])) > 0:
-            active_sg_df = pd.DataFrame({"Depth z (m)": sub_st["z_num"], "Force T(z) (kN)": sub_st["Force_kN"]}).dropna().reset_index(drop=True)
-        if len(sub_st.dropna(subset=["disp_num"])) > 0:
-            active_tt_df = pd.DataFrame({"Depth z (m)": sub_st["z_num"], "Measured Disp (mm)": sub_st["disp_num"]}).dropna().reset_index(drop=True)
-    else:
-        st.session_state["bt_clean_multi_sensors"] = pd.DataFrame()
+    if st.button("Run Barrette Uplift Back-Analysis Calibration", type="primary"):
+        clean_ba = field_test_df.dropna().copy()
+        clean_ba = clean_ba[clean_ba["Measured Uplift Load T0 (kN)"] > 0]
+        test_layers_ba = slice_layers_to_wall_depth(full_soil_df, H_test_ba)
+        if len(clean_ba) > 0 and len(test_layers_ba) > 0:
+            with st.spinner("Calibrating site parameters..."):
+                t_meas = clean_ba["Measured Uplift Load T0 (kN)"].values.astype(float)
+                w_meas = clean_ba["Measured Head Uplift w0 (mm)"].values.astype(float)
+                base_sig_orig = test_layers_ba["Initial Pressuremeter σ'h (kPa)"].values.copy()
+
+                def _score_bt(ls_v):
+                    df_try = test_layers_ba.copy()
+                    df_try["Initial Pressuremeter σ'h (kPa)"] = base_sig_orig * ls_v
+                    t_lim = find_max_uplift_zero_base_disp(df_try, E, B_test_ba, Lw_test_ba, gamma_wall)
+                    err_sq = 0.0
+                    for tm, wm in zip(t_meas, w_meas):
+                        if tm <= t_lim:
+                            w_pred = float(run_barrette_tension_partial(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, tm)[1].item(0) * 1000.0)
+                        else:
+                            lw, hw = 0.0, 0.15
+                            for _ in range(18):
+                                mw = 0.5 * (lw + hw)
+                                rt = run_barrette_tension_from_base(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, mw)
+                                if float(rt[4].item(0)) < tm:
+                                    lw = mw
+                                else:
+                                    hw = mw
+                            rf = run_barrette_tension_from_base(df_try, E, B_test_ba, Lw_test_ba, gamma_wall, 0.5 * (lw + hw))
+                            t_ach = float(rf[4].item(0))
+                            w_pred = float(rf[1].item(0) * 1000.0) + (0.25 * (tm - t_ach) if tm > t_ach + 5.0 else 0.0)
+                        err_sq += (w_pred - wm) ** 2
+                    return float(np.sqrt(err_sq / len(t_meas)))
+
+                best_err = _score_bt(1.0)
+                best_lam_s = 1.0
+                for ls in [0.5, 0.75, 1.0, 1.25, 1.6, 2.0, 2.5]:
+                    ev = _score_bt(float(ls))
+                    if ev < best_err - 1e-4:
+                        best_err, best_lam_s = ev, float(ls)
+                for ls in np.linspace(max(0.3, best_lam_s - 0.15), min(3.0, best_lam_s + 0.15), 7):
+                    ev = _score_bt(float(ls))
+                    if ev < best_err - 1e-4:
+                        best_err, best_lam_s = ev, float(ls)
+
+                cal_full_df = full_soil_df.copy()
+                cal_full_df["Initial Pressuremeter σ'h (kPa)"] = (
+                    cal_full_df["Initial Pressuremeter σ'h (kPa)"] * best_lam_s
+                ).round(1)
+                st.session_state["bt_ba_result"] = {
+                    "lam_s": best_lam_s,
+                    "rmse": best_err,
+                    "cal_df": cal_full_df,
+                    "B_test": B_test_ba,
+                    "Lw_test": Lw_test_ba,
+                    "H_test": H_test_ba,
+                }
+
+    if "bt_ba_result" in st.session_state:
+        ba_res = st.session_state["bt_ba_result"]
+        st.success(
+            f"Back-Analysis Complete ({ba_res['B_test']}m×{ba_res['Lw_test']}m, H={ba_res['H_test']}m): "
+            f"λ_σ = {ba_res['lam_s']:.3f} | RMSE = {ba_res['rmse']:.2f} mm"
+        )
+        st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
+        ba_btn_c1, ba_btn_c2 = st.columns(2)
+        with ba_btn_c1:
+            if st.button("Save & Apply Calibrated Site Profile to Active Design", type="primary", use_container_width=True):
+                if "bt_ba_backup_state" not in st.session_state:
+                    st.session_state["bt_ba_backup_state"] = {
+                        "layers_df": st.session_state["bt_layers_df"].copy(),
+                        "pm_mode": str(st.session_state.get("bt_pm_mode", "Effective Stress σ'h (kPa) — GWT Already Deducted")),
+                    }
+                st.session_state["bt_layers_df"] = ba_res["cal_df"].copy()
+                st.session_state["bt_editor_ver"] = st.session_state.get("bt_editor_ver", 0) + 1
+                st.session_state["pending_loaded_sidebar"] = {
+                    "bt_pm_mode": "Effective Stress σ'h (kPa) — GWT Already Deducted",
+                }
+                st.rerun()
+        with ba_btn_c2:
+            if "bt_ba_backup_state" in st.session_state:
+                if st.button("Undo Calibration (Restore Original Profile)", use_container_width=True):
+                    bk = st.session_state.pop("bt_ba_backup_state")
+                    st.session_state["bt_layers_df"] = bk["layers_df"].copy()
+                    st.session_state["bt_editor_ver"] = st.session_state.get("bt_editor_ver", 0) + 1
+                    st.session_state["pending_loaded_sidebar"] = {
+                        "bt_pm_mode": bk["pm_mode"],
+                    }
+                    st.rerun()
+
+
 @st.cache_data(show_spinner=False)
 def compute_barrette_tension_curve(layers_df, E, B_w, L_w, gamma_wall, T_max_user):
     W_wall_total = gamma_wall * (B_w * L_w) * float(layers_df["Bottom Depth (m)"].iloc[-1])
