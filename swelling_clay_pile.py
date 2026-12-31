@@ -431,10 +431,9 @@ if "sw_P0" not in st.session_state:
 P0_service = st.sidebar.number_input("Sustained Service Compression Load at Head P0 (kN):", min_value=0.0, max_value=20000.0, step=25.0, key="sw_P0")
 
 soil_preset = st.sidebar.selectbox("Soil Profile Preset", ("Swelling Clay Over Dense Sand Anchor", "Full-Depth Swelling Clay Profile"))
-preset_key = f"{pile_mat}_{soil_preset}"
-if "sw_layers_df" not in st.session_state or st.session_state.get("sw_preset_key") != preset_key:
+if "sw_layers_df" not in st.session_state:
     st.session_state["sw_layers_df"] = build_swell_preset_df(soil_preset, pile_mat)
-    st.session_state["sw_preset_key"] = preset_key
+
 
 st.subheader("1. Lab Swelling Test & Layer Parameters Table (Editable)")
 render_shared_soil_toolbar("sw_layers_df", pile_mat, is_swelling_model=True, project_prefix="sw")
@@ -458,17 +457,26 @@ with btn_c3:
 
 st.caption(f"Operator-set Pile Length L = {L_pile:.2f} m. Edit swelling & anchor layers freely below — the model pauses until you click 'Apply Soil Profile & Run Analysis'.")
 
+ed_ver = st.session_state.get("sw_editor_ver", 0)
+table_height_px = max(220, int(36 * (len(st.session_state["sw_layers_df"]) + 2)))
 with st.form("sw_soil_profile_form", clear_on_submit=False):
     edited_df = st.data_editor(
         st.session_state["sw_layers_df"],
         num_rows="dynamic",
         use_container_width=True,
         hide_index=True,
-        key="sw_soil_editor",
+        height=table_height_px,
+        key=f"sw_soil_editor_{ed_ver}",
         column_config={
-            "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
-            "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
-            "Swelling Layer?": st.column_config.CheckboxColumn("Swelling Layer?", default=True),
+            "Bottom Depth (m)": st.column_config.NumberColumn(
+                "Bottom Depth (m)", format="%.2f", disabled=True
+            ),
+            "Soil Type": st.column_config.SelectboxColumn(
+                "Soil Type", options=list(SOIL_COLORS.keys()), required=True
+            ),
+            "Swelling Layer?": st.column_config.CheckboxColumn(
+                "Swelling Layer?", default=True
+            ),
         },
     )
     apply_soil_btn = st.form_submit_button(
@@ -476,6 +484,7 @@ with st.form("sw_soil_profile_form", clear_on_submit=False):
         type="primary",
         use_container_width=True,
     )
+
 
 if apply_soil_btn and len(edited_df) > 0:
     synced_df = sync_depths_and_thickness(edited_df, st.session_state["sw_layers_df"], pile_mat)
@@ -531,23 +540,54 @@ else:
                         r_try = solve_swelling_pile_equilibrium(m_try, E, D_test_ba, gamma_pile, P0_service, float(zw_v), z_sl_test_ba, moist_test_ba / 100.0)
                         err_sq += (float(r_try["w_pile"].item(0) * 1000.0) - w0_v) ** 2
                     return float(np.sqrt(err_sq / len(zw_meas)))
-                best_lam_sw, best_err = 1.0, 1e18
-                for l_cand in np.linspace(0.4, 2.5, 12):
+                best_err = _score_lam_sw(1.0)
+                best_lam_sw = 1.0
+                for l_cand in [0.5, 0.75, 1.0, 1.25, 1.6, 2.0, 2.5]:
                     e_val = _score_lam_sw(float(l_cand))
-                    if e_val < best_err:
+                    if e_val < best_err - 1e-4:
                         best_err, best_lam_sw = e_val, float(l_cand)
+                for l_cand in np.linspace(max(0.3, best_lam_sw - 0.15), min(3.0, best_lam_sw + 0.15), 7):
+                    e_val = _score_lam_sw(float(l_cand))
+                    if e_val < best_err - 1e-4:
+                        best_err, best_lam_sw = e_val, float(l_cand)
+
                 cal_full_df = full_soil_df.copy()
-                cal_full_df["Max Free Swell Δh_max (mm)"] = (cal_full_df["Max Free Swell Δh_max (mm)"] * best_lam_sw).round(2)
-                cal_full_df["Max Swell Pressure σ_swell (kPa)"] = (cal_full_df["Max Swell Pressure σ_swell (kPa)"] * best_lam_sw).round(1)
-                st.session_state["sw_ba_result"] = {"lam_sw": best_lam_sw, "rmse": best_err, "cal_df": cal_full_df, "D_test": D_test_ba, "L_test": L_test_ba}
+                cal_full_df["Max Free Swell Δh_max (mm)"] = (
+                    cal_full_df["Max Free Swell Δh_max (mm)"] * best_lam_sw
+                ).round(2)
+                cal_full_df["Max Swell Pressure σ_swell (kPa)"] = (
+                    cal_full_df["Max Swell Pressure σ_swell (kPa)"] * best_lam_sw
+                ).round(1)
+                st.session_state["sw_ba_result"] = {
+                    "lam_sw": best_lam_sw,
+                    "rmse": best_err,
+                    "cal_df": cal_full_df,
+                    "D_test": D_test_ba,
+                    "L_test": L_test_ba,
+                }
 
     if "sw_ba_result" in st.session_state:
         ba_res = st.session_state["sw_ba_result"]
-        st.success(f"Back-Analysis Complete: Calibrated Site Swell Factor λ_swell = {ba_res['lam_sw']:.3f} | Fit RMSE = {ba_res['rmse']:.2f} mm")
+        st.success(
+            f"Back-Analysis Complete: Calibrated Site Swell Factor λ_swell = {ba_res['lam_sw']:.3f} | "
+            f"Fit RMSE = {ba_res['rmse']:.2f} mm"
+        )
         st.dataframe(ba_res["cal_df"], use_container_width=True, hide_index=True)
-        if st.button("Save & Apply Calibrated Swelling Profile to Active Design Table"):
-            st.session_state["sw_layers_df"] = ba_res["cal_df"].copy()
-            st.rerun()
+        ba_btn_c1, ba_btn_c2 = st.columns(2)
+        with ba_btn_c1:
+            if st.button("Save & Apply Calibrated Swelling Profile to Active Design", type="primary", use_container_width=True):
+                if "sw_ba_backup_state" not in st.session_state:
+                    st.session_state["sw_ba_backup_state"] = st.session_state["sw_layers_df"].copy()
+                st.session_state["sw_layers_df"] = ba_res["cal_df"].copy()
+                st.session_state["sw_editor_ver"] = st.session_state.get("sw_editor_ver", 0) + 1
+                st.rerun()
+        with ba_btn_c2:
+            if "sw_ba_backup_state" in st.session_state:
+                if st.button("Undo Calibration (Restore Original Profile)", use_container_width=True):
+                    st.session_state["sw_layers_df"] = st.session_state.pop("sw_ba_backup_state").copy()
+                    st.session_state["sw_editor_ver"] = st.session_state.get("sw_editor_ver", 0) + 1
+                    st.rerun()
+
 
 if len(layers_df) > 0:
     st.markdown("---")
