@@ -174,10 +174,9 @@ with row3_c2:
     st.markdown(
         """
         <div class="module-card">
-            <div class="module-title">8. Slurry Wall / Barrette — Compression</div>
+            <div class="module-title">8. Negative Skin Friction (Downdrag)</div>
             <div class="module-desc">
-                Rectangular slurry wall elements (B &times; L<sub>w</sub>) under axial compression, incorporating full
-                4-face shaft perimeter friction U = 2(B + L<sub>w</sub>), nonlinear base bearing on A = B&middot;L<sub>w</sub>, and 10-step load testing.
+                Soil-pile interaction in consolidating soft clay and fill strata, evaluating free-field soil settlement w<sub>soil</sub>(z), automatic neutral plane depth (z<sub>n</sub>), maximum axial downdrag force (P<sub>max</sub>), and time-consolidation progression.
             </div>
         </div>
         """,
@@ -188,24 +187,26 @@ with row3_c3:
     st.markdown(
         """
         <div class="module-card">
-            <div class="module-title">9. Slurry Wall / Barrette — Tension / Uplift</div>
+            <div class="module-title">9. Slurry Wall / Barrette — Compression</div>
             <div class="module-desc">
-                Uplift and pullout resistance of rectangular barrettes accounting for 4-face shaft shear mobilization,
-                element self-weight W = &gamma;<sub>wall</sub>&middot;B&middot;L<sub>w</sub>&middot;H, and elastic elongation.
+                Rectangular slurry wall elements (B &times; L<sub>w</sub>) under axial compression, incorporating full
+                4-face shaft perimeter friction U = 2(B + L<sub>w</sub>), nonlinear base bearing on A = B&middot;L<sub>w</sub>, and 10-step load testing.
             </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
+
 st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
 row4_c1, row4_c2, row4_c3 = st.columns(3)
 with row4_c1:
     st.markdown(
         """
         <div class="module-card">
-            <div class="module-title">10. Alternatives &amp; Sensitivity Sweep</div>
+            <div class="module-title">10. Slurry Wall / Barrette — Tension / Uplift</div>
             <div class="module-desc">
-                Direct multi-alternative foundation comparison (solid circular piles vs. rectangular barrettes) on a unified site soil profile, evaluating concrete volume efficiency (kN/m&sup3;) and parametric length/diameter sensitivity sweeps.
+                Uplift and pullout resistance of rectangular barrettes accounting for 4-face shaft shear mobilization,
+                element self-weight W = &gamma;<sub>wall</sub>&middot;B&middot;L<sub>w</sub>&middot;H, and elastic elongation.
             </div>
         </div>
         """,
@@ -216,7 +217,20 @@ with row4_c2:
     st.markdown(
         """
         <div class="module-card">
-            <div class="module-title">11. AI Voice &amp; Design Advisor</div>
+            <div class="module-title">11. Alternatives &amp; Sensitivity Sweep</div>
+            <div class="module-desc">
+                Direct multi-alternative foundation comparison (solid circular piles vs. rectangular barrettes) on a unified site soil profile, evaluating concrete volume efficiency (kN/m&sup3;) and parametric length/diameter sensitivity sweeps.
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+with row4_c3:
+    st.markdown(
+        """
+        <div class="module-card">
+            <div class="module-title">12. AI Voice &amp; Design Advisor</div>
             <div class="module-desc">
                 Multi-language voice and text foundation advisor evaluating element type, material (Concrete, Steel, Wood, HDPE Plastic), loading direction, and the 5 core design constraints to identify the most volume-efficient geometry.
             </div>
@@ -224,18 +238,7 @@ with row4_c2:
         """,
         unsafe_allow_html=True,
     )
-with row4_c3:
-    st.markdown(
-        """
-        <div class="module-card">
-            <div class="module-title">12. Negative Skin Friction (Downdrag)</div>
-            <div class="module-desc">
-                Soil-pile interaction in consolidating soft clay and fill strata, evaluating free-field soil settlement w<sub>soil</sub>(z), automatic neutral plane depth (z<sub>n</sub>), maximum axial downdrag force (P<sub>max</sub>), and time-consolidation progression.
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+
 
 st.markdown("---")
 
