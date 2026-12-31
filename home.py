@@ -224,6 +224,18 @@ with row4_c2:
         """,
         unsafe_allow_html=True,
     )
+with row4_c3:
+    st.markdown(
+        """
+        <div class="module-card">
+            <div class="module-title">12. Negative Skin Friction (Downdrag)</div>
+            <div class="module-desc">
+                Soil-pile interaction in consolidating soft clay and fill strata, evaluating free-field soil settlement w<sub>soil</sub>(z), automatic neutral plane depth (z<sub>n</sub>), maximum axial downdrag force (P<sub>max</sub>), and time-consolidation progression.
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 st.markdown("---")
 
