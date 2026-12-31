@@ -579,10 +579,8 @@ with g3:
         gwt_depth_m = float(ui_gwt) * M_PER_FT
     else:
         gwt_depth_m = st.number_input("Groundwater z_GWT (m):", min_value=0.0, max_value=200.0, step=0.5, key="w_gwt")
-preset_key = f"{mat_name}_{soil_preset}"
-if "ai_layers_df" not in st.session_state or st.session_state.get("ai_preset_key") != preset_key:
+if "ai_layers_df" not in st.session_state:
     st.session_state["ai_layers_df"] = build_layered_profile_df(soil_preset, mat_name)
-    st.session_state["ai_preset_key"] = preset_key
 
 render_shared_soil_toolbar("ai_layers_df", mat_name, project_prefix="ai")
 
@@ -610,17 +608,26 @@ def _sync_ai_soil_df(df, prev_df, material_name):
 
 st.caption("Edit soil layers freely below — the advisor pauses until you click 'Apply Soil Profile & Update Parameters'.")
 
+ed_ver = st.session_state.get("ai_editor_ver", 0)
+table_height_px = max(220, int(36 * (len(st.session_state["ai_layers_df"]) + 2)))
 with st.form("ai_soil_profile_form", clear_on_submit=False):
     edited_soil_df = st.data_editor(
         st.session_state["ai_layers_df"],
         num_rows="dynamic",
         use_container_width=True,
         hide_index=True,
-        key="ai_soil_editor",
+        height=table_height_px,
+        key=f"ai_soil_editor_{ed_ver}",
         column_config={
-            "Layer Thickness (m)": st.column_config.NumberColumn("Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True),
-            "Bottom Depth (m)": st.column_config.NumberColumn("Bottom Depth (m)", format="%.2f", disabled=True),
-            "Soil Type": st.column_config.SelectboxColumn("Soil Type", options=list(SOIL_COLORS.keys()), required=True),
+            "Layer Thickness (m)": st.column_config.NumberColumn(
+                "Layer Thickness (m)", min_value=0.1, max_value=50.0, step=0.1, format="%.2f", required=True
+            ),
+            "Bottom Depth (m)": st.column_config.NumberColumn(
+                "Bottom Depth (m)", format="%.2f", disabled=True
+            ),
+            "Soil Type": st.column_config.SelectboxColumn(
+                "Soil Type", options=list(SOIL_COLORS.keys()), required=True
+            ),
         },
     )
     apply_ai_soil_btn = st.form_submit_button(
@@ -628,6 +635,7 @@ with st.form("ai_soil_profile_form", clear_on_submit=False):
         type="primary",
         use_container_width=True,
     )
+
 
 if apply_ai_soil_btn and len(edited_soil_df) > 0:
     cleaned_ai = edited_soil_df.copy()
