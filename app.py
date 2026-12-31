@@ -909,7 +909,7 @@ else:
 
     @st.cache_data(show_spinner=False)
     def _run_fast_back_analysis(full_soil_df, L_test_ba, D_test_ba, E, p_meas_tup, w_meas_tup, cal_base_opt, base_model_type, B_parab, q_ult_hyp, k_init_hyp, default_base_table):
-        test_layers_ba = slice_layers_to_pile_length(full_soil_df, L_test_ba)
+        test_layers_ba = slice_layers_to_pile_length(full_soil_df, L_test_ba, max_dz=2.0)
         p_meas = np.array(p_meas_tup, dtype=float)
         w_meas = np.array(w_meas_tup, dtype=float)
         base_sig_orig = test_layers_ba["Initial Pressuremeter σ'h (kPa)"].values.copy()
@@ -924,8 +924,8 @@ else:
                     res_p = run_pile_model_partial_load(df_try, E, D_test_ba, pm)
                     w_pred = float(res_p[1].item(0) * 1000.0)
                 else:
-                    lw, hw = 0.0, 0.25
-                    for _ in range(11):
+                    lw, hw = 0.0, 0.20
+                    for _ in range(9):
                         mw = 0.5 * (lw + hw)
                         rt = run_pile_model_from_base(
                             df_try, E, D_test_ba, mw, base_model_type,
@@ -945,15 +945,15 @@ else:
             return float(np.sqrt(err_sq / len(p_meas)))
 
         best_err, best_lam_s, best_lam_b = 1e18, 1.0, 1.0
-        b_coarse = np.linspace(0.5, 2.5, 4) if cal_base_opt else [1.0]
-        for ls in np.linspace(0.5, 4.0, 6):
+        b_coarse = np.linspace(0.6, 2.2, 3) if cal_base_opt else [1.0]
+        for ls in np.linspace(0.6, 3.0, 5):
             for lb in b_coarse:
                 ev = _score_app(float(ls), float(lb))
                 if ev < best_err:
                     best_err, best_lam_s, best_lam_b = ev, float(ls), float(lb)
 
-        b_fine = np.linspace(max(0.3, best_lam_b - 0.2), best_lam_b + 0.2, 4) if cal_base_opt else [1.0]
-        for ls in np.linspace(max(0.3, best_lam_s - 0.3), best_lam_s + 0.3, 5):
+        b_fine = np.linspace(max(0.3, best_lam_b - 0.15), best_lam_b + 0.15, 3) if cal_base_opt else [1.0]
+        for ls in np.linspace(max(0.3, best_lam_s - 0.2), best_lam_s + 0.2, 4):
             for lb in b_fine:
                 ev = _score_app(float(ls), float(lb))
                 if ev < best_err:
@@ -962,6 +962,7 @@ else:
         cal_full_df = full_soil_df.copy()
         cal_full_df["Initial Pressuremeter σ'h (kPa)"] = (cal_full_df["Initial Pressuremeter σ'h (kPa)"] * best_lam_s).round(1)
         return best_lam_s, best_lam_b, best_err, cal_full_df
+
 
     if st.button("Run Back-Analysis Calibration on Site Profile", type="primary"):
         clean_ba = field_test_df.dropna().copy()
@@ -1398,19 +1399,22 @@ if len(layers_df) > 0:
                     color=col_c,
                     label=f"Model: P0={prof['P0']:.0f} kN",
                 )
-                if has_field_depth_stages:
-                    sub_s = clean_ms_df[np.isclose(clean_ms_df["P0_num"], prof["P0"], atol=1.0)].dropna(subset=["Force_kN"])
-                    if len(sub_s) > 0:
-                        ax_10s.scatter(
-                            sub_s["Force_kN"].values,
-                            sub_s["z_num"].values,
-                            marker="s",
-                            s=55,
-                            color=col_c,
-                            edgecolor="black",
-                            zorder=8,
-                            label=f"Measured: P0={prof['P0']:.0f} kN",
-                        )
+            if has_field_depth_stages:
+                all_s = clean_ms_df.dropna(subset=["Force_kN"])
+                for idx_f, (p_f_val, grp_s) in enumerate(all_s.groupby("P0_num")):
+                    lbl_f = f"Stage {idx_f+1}: P0 = {p_f_val:,.1f} kN ({p_f_val/10.0:,.1f} ton)"
+                    if selected_stage_view != "Show All Load Stages" and f"P0 = {p_f_val:,.1f} kN" not in selected_stage_view:
+                        continue
+                    ax_10s.scatter(
+                        grp_s["Force_kN"].values,
+                        grp_s["z_num"].values,
+                        marker="s",
+                        s=60,
+                        color=cmap_steps(idx_f % 10),
+                        edgecolor="black",
+                        zorder=9,
+                        label=f"Measured: P0={p_f_val:.0f} kN",
+                    )
 
             ax_10s.invert_yaxis()
             ax_10s.set_xlabel("Axial Force P(z) [kN]", fontweight="bold", fontname="Times New Roman")
