@@ -544,10 +544,8 @@ if st.sidebar.checkbox("Show Model Theory & Manual", value=False, key="sc_help_c
         unsafe_allow_html=True,
     )
 
-preset_key = f"{pile_mat}_{soil_preset}"
-if "sc_layers_df" not in st.session_state or st.session_state.get("sc_preset_key") != preset_key:
+if "sc_layers_df" not in st.session_state:
     st.session_state["sc_layers_df"] = build_layered_profile_df(soil_preset, pile_mat)
-    st.session_state["sc_preset_key"] = preset_key
 
 st.sidebar.markdown("---")
 st.sidebar.header("2. Load Range & Base Resistance")
